@@ -494,6 +494,44 @@ function silhouetteProgress(room) {
 const rooms = new Map();
 let nextPlayerId = 1;
 
+// Reconnecting. Each browser tab sends a random "seat" token. When its
+// connection drops (phone switched apps, wifi blip, page reload) the player's
+// place in the room is kept for a while, and a new connection with the same
+// token takes it back. A game in progress is paused meanwhile.
+const seats = new Map(); // seat token -> { roomCode, playerId }
+const GRACE_ALONE_MS = Number(process.env.GRACE_ALONE_MS) || 10 * 60_000; // waiting alone, e.g. sending the invite
+const GRACE_PAIRED_MS = Number(process.env.GRACE_PAIRED_MS) || 45_000;    // a partner is waiting
+
+function anyAway(room) {
+  return room.order.some((id) => room.players[id]?.away);
+}
+
+// A player is back (or gone for good): carry on if everyone left is connected.
+function resumeRoom(room) {
+  if (anyAway(room)) { broadcast(room); return; }
+  if (room.paused) {
+    room.paused = false;
+    if (room.running) {
+      room.lastInputAt = Date.now();
+      restartTick(room);
+      if (room.mode === 'garbage') {
+        room.nextGarbageAt = Date.now() + GARBAGE_INTERVAL_MS;
+        room.garbageInterval = setInterval(() => raiseGarbage(room), GARBAGE_INTERVAL_MS);
+      }
+    }
+  } else if (room.order.length === 2 && !room.running && !room.gameOver) {
+    startGame(room);
+    return;
+  }
+  broadcast(room);
+}
+
+function leaveRoom(room, playerId) {
+  removePlayerFromRoom(room, playerId);
+  if (room.order.length) resumeRoom(room);
+  deleteRoomIfEmpty(room);
+}
+
 function emptyBoard() {
   return Array.from({ length: ROWS }, () => Array(COLS).fill(0));
 }
@@ -818,7 +856,7 @@ function doHold(room, playerId) {
 }
 
 function tick(room) {
-  if (!room.running) return;
+  if (!room.running || room.paused) return;
   // Only duo and relay drive piece gravity from the server. All other modes
   // are client-authoritative for piece position; clients send 'down' / 'drop'
   // on their own gravity timer.
@@ -832,6 +870,7 @@ function tick(room) {
 }
 
 function raiseGarbage(room) {
+  if (room.paused) return;
   if (!room.running || room.mode !== 'garbage') {
     if (room.garbageInterval) { clearInterval(room.garbageInterval); room.garbageInterval = null; }
     return;
@@ -874,11 +913,13 @@ function broadcast(room) {
         next: (pl?.queue ?? []).slice(0, 3),
         score: pl?.score ?? 0,
         pid: pl?.pieceId ?? 0,
+        away: !!pl?.away,
         lastSeq: pl?.lastSeq ?? 0,
         color: pl?.color ?? null,
       };
     }),
     running: room.running,
+    paused: !!room.paused,
     gameOver: room.gameOver,
     score: room.score,
     lines: room.lines,
@@ -905,6 +946,18 @@ function broadcast(room) {
 function startGame(room) {
   finishRound(room);
   clearRoomTimers(room);
+  if (anyAway(room)) {
+    // Someone's connection is down: get the room ready and start when they're
+    // back (resumeRoom) or once their place is given up.
+    room.running = false;
+    room.paused = false;
+    room.gameOver = false;
+    room.board = emptyBoard();
+    for (const id of room.order) room.players[id].piece = null;
+    broadcast(room);
+    return;
+  }
+  room.paused = false;
   room.running = true;
   room.gameOver = false;
   room.score = 0;
@@ -982,15 +1035,24 @@ function addPlayerToRoom(room, ws, playerId) {
   };
   room.sockets[playerId] = ws;
   ws.roomCode = room.code;
+  if (ws.seat) {
+    room.players[playerId].seat = ws.seat;
+    seats.set(ws.seat, { roomCode: room.code, playerId });
+  }
 }
 
 function removePlayerFromRoom(room, playerId) {
-  if (!room.players[playerId]) return;
+  const leaving = room.players[playerId];
+  if (!leaving) return;
+  clearTimeout(leaving.awayTimer);
+  const seat = leaving.seat && seats.get(leaving.seat);
+  if (seat && seat.roomCode === room.code && seat.playerId === playerId) seats.delete(leaving.seat);
   delete room.players[playerId];
   delete room.sockets[playerId];
   room.order = room.order.filter(x => x !== playerId);
   if (room.order.length < 2) {
     stopGame(room);
+    room.paused = false;
     room.gameOver = false;
     room.board = emptyBoard();
     for (const id of room.order) {
@@ -1023,9 +1085,10 @@ function setRoomMode(room, mode) {
   }
 }
 
-function sendWelcome(ws, room, playerId) {
+function sendWelcome(ws, room, playerId, resumed = false) {
   ws.send(JSON.stringify({
     type: 'welcome',
+    resumed,
     id: playerId,
     slot: room.order.indexOf(playerId),
     code: room.code,
@@ -1043,22 +1106,56 @@ function recordSeq(p, msg) {
   }
 }
 
+// Drop connections that have silently died (a suspended phone often never says
+// goodbye), so the player's seat goes into its waiting period.
+setInterval(() => {
+  for (const client of wss.clients) {
+    if (client.isAlive === false) { client.terminate(); continue; }
+    client.isAlive = false;
+    try { client.ping(); } catch {}
+  }
+}, 25_000).unref();
+
 wss.on('connection', (ws, req) => {
-  const playerId = String(nextPlayerId++);
-  ws.playerId = playerId;
+  ws.isAlive = true;
+  ws.on('pong', () => { ws.isAlive = true; });
   ws.connectIp = (req?.headers?.['fly-client-ip']) || req?.socket?.remoteAddress || '?';
   ws.internal = stats.isInternal(req);
   // The page sends its random player ID and where it came from on the socket URL.
   const connectQuery = new URL(req?.url || '/', 'http://x').searchParams;
   ws.playerKey = /^[a-f0-9]{16,64}$/.test(connectQuery.get('p') || '') ? connectQuery.get('p') : null;
   ws.source = stats.sourceFor(connectQuery);
-  stats.gameLoad(req, ws.connectIp, ws.internal, ws.source);
+  ws.seat = /^[a-f0-9]{32}$/.test(connectQuery.get('k') || '') ? connectQuery.get('k') : null;
 
-  const room = createRoom();
-  addPlayerToRoom(room, ws, playerId);
-  sendWelcome(ws, room, playerId);
-  logLine(`player=${playerId} connected ip=${ws.connectIp} room=${room.code} slot=0`);
-  broadcast(room);
+  let playerId;
+  const seat = ws.seat && seats.get(ws.seat);
+  const seatRoom = seat && rooms.get(seat.roomCode);
+  if (seatRoom?.players[seat.playerId]) {
+    // This tab is coming back: give it its place again.
+    playerId = seat.playerId;
+    const old = seatRoom.sockets[playerId];
+    if (old && old !== ws && old.readyState <= 1) { try { old.close(4001, 'replaced'); } catch {} }
+    const p = seatRoom.players[playerId];
+    clearTimeout(p.awayTimer);
+    p.awayTimer = null;
+    p.away = false;
+    p.lastSeq = 0; // the page's move counter starts again from 0
+    ws.playerId = playerId;
+    ws.roomCode = seatRoom.code;
+    seatRoom.sockets[playerId] = ws;
+    sendWelcome(ws, seatRoom, playerId, true);
+    logLine(`player=${playerId} reconnected ip=${ws.connectIp} room=${seatRoom.code} slot=${seatRoom.order.indexOf(playerId)}`);
+    resumeRoom(seatRoom);
+  } else {
+    playerId = String(nextPlayerId++);
+    ws.playerId = playerId;
+    stats.gameLoad(req, ws.connectIp, ws.internal, ws.source);
+    const room = createRoom();
+    addPlayerToRoom(room, ws, playerId);
+    sendWelcome(ws, room, playerId);
+    logLine(`player=${playerId} connected ip=${ws.connectIp} room=${room.code} slot=0`);
+    broadcast(room);
+  }
 
   ws.on('message', (data) => {
     let msg;
@@ -1138,6 +1235,9 @@ wss.on('connection', (ws, req) => {
       return;
     }
 
+    // Paused while a player reconnects: nothing moves.
+    if (currentRoom.paused && (msg.type === 'piece' || msg.type === 'gameOver' || GAME_ACTIONS.has(msg.type))) return;
+
     // In the modes where the browser moves its own piece, a move meant for a
     // piece that has since locked or been swapped must not hit the new one.
     if (typeof msg.pid === 'number' && (msg.type === 'piece' || GAME_ACTIONS.has(msg.type))
@@ -1202,9 +1302,21 @@ wss.on('connection', (ws, req) => {
     const reasonStr = reason ? reason.toString() : '';
     logLine(`player=${playerId} disconnected code=${code} reason="${reasonStr.slice(0,80)}" room=${ws.roomCode || '-'}`);
     if (!room) return;
-    removePlayerFromRoom(room, playerId);
+    if (room.sockets[playerId] !== ws) return; // a newer connection already took this seat
+    const p = room.players[playerId];
+    if (!p) return;
+    if (!ws.seat) { leaveRoom(room, playerId); return; }
+    // Keep the seat for a while so the same tab can come back.
+    p.away = true;
+    if (room.running && !room.paused) { room.paused = true; clearRoomTimers(room); }
+    const grace = room.order.length >= 2 ? GRACE_PAIRED_MS : GRACE_ALONE_MS;
+    p.awayTimer = setTimeout(() => {
+      if (room.players[playerId] !== p || !p.away) return;
+      logLine(`player=${playerId} did not come back, leaving room=${room.code}`);
+      leaveRoom(room, playerId);
+    }, grace);
+    p.awayTimer.unref?.();
     broadcast(room);
-    deleteRoomIfEmpty(room);
   });
 
   ws.on('error', (err) => {

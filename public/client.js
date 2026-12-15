@@ -184,16 +184,91 @@ function inviteLink(code) {
   return `${location.origin}/?room=${code}`;
 }
 
+// A random token for this tab (kept for the tab's lifetime, reloads included).
+// If the connection drops, the server holds this tab's place in the room for a
+// while and gives it back to a new connection carrying the same token.
+function seatToken() {
+  const fresh = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+  try {
+    let k = sessionStorage.getItem('tptSeat');
+    if (!/^[a-f0-9]{32}$/.test(k || '')) { k = fresh(); sessionStorage.setItem('tptSeat', k); }
+    return k;
+  } catch { return fresh(); }
+}
+
 const wsProto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-const wsQuery = new URLSearchParams({ p: playerKey(), s: location.search.slice(0, 300), r: document.referrer.slice(0, 300) });
-const ws = new WebSocket(`${wsProto}//${location.host}/?${wsQuery}`);
+const wsQuery = new URLSearchParams({ p: playerKey(), k: seatToken(), s: location.search.slice(0, 300), r: document.referrer.slice(0, 300) });
+const RECONNECT_FOR_MS = 10 * 60_000; // as long as the server keeps a lone player's room
+let ws = null;
+let offline = true;        // no working connection right now
+let offlineSince = 0;
+let reconnectTimer = null;
+let reconnectTries = 0;
+let gaveUp = false;
+let everConnected = false;
 
-ws.addEventListener('open', () => setStatus('Connecting...'));
-ws.addEventListener('close', () => setStatus('Disconnected. Refresh to reconnect.'));
+function connect() {
+  if (gaveUp) return;
+  if (ws && (ws.readyState === 0 || ws.readyState === 1)) return;
+  clearTimeout(reconnectTimer);
+  reconnectTimer = null;
+  let sock;
+  try { sock = new WebSocket(`${wsProto}//${location.host}/?${wsQuery}`); }
+  catch { reconnectTimer = setTimeout(connect, 3000); return; }
+  ws = sock;
+  sock.addEventListener('message', onServerMessage);
+  sock.addEventListener('close', (e) => {
+    if (ws !== sock) return;
+    goOffline();
+    if (e.code === 4001) {
+      gaveUp = true;
+      setStatus('This game was opened in another tab. Refresh to play here.');
+      return;
+    }
+    if (Date.now() - offlineSince > RECONNECT_FOR_MS) {
+      gaveUp = true;
+      setStatus('Disconnected. Refresh to reconnect.');
+      return;
+    }
+    setStatus('Connection lost. Reconnecting…');
+    const delay = [300, 1000, 2000, 3000][reconnectTries] ?? 5000;
+    reconnectTries++;
+    reconnectTimer = setTimeout(connect, delay);
+  });
+}
 
-ws.addEventListener('message', (e) => {
+// Freeze the game on this side until the server answers again.
+function goOffline() {
+  offline = true;
+  if (!offlineSince) offlineSince = Date.now();
+  stopAllRepeats();
+  if (localGravityInterval) { clearInterval(localGravityInterval); localGravityInterval = null; localGravityMs = null; }
+  scheduleRender();
+}
+
+// Coming back to the tab (or back online) retries at once instead of waiting
+// for the next timer; phones throttle timers in background tabs.
+function reconnectNow() {
+  if (document.visibilityState === 'hidden') return;
+  if (!ws || ws.readyState > 1) connect();
+}
+document.addEventListener('visibilitychange', reconnectNow);
+window.addEventListener('pageshow', reconnectNow);
+window.addEventListener('online', reconnectNow);
+
+function onServerMessage(e) {
+  if (e.target !== ws) return;
   const msg = JSON.parse(e.data);
   if (msg.type === 'welcome') {
+    const wasOffline = everConnected;
+    everConnected = true;
+    offline = false;
+    offlineSince = 0;
+    reconnectTries = 0;
+    if (wasOffline) {
+      setRoomMsg(msg.resumed ? 'Reconnected' : 'Reconnected, but your old room had closed. This is a new room.', msg.resumed ? 'info' : 'error');
+      if (msg.resumed) setTimeout(() => setRoomMsg(''), 2500);
+    }
     myId = msg.id;
     mySlot = msg.slot;
     myCode = msg.code;
@@ -206,7 +281,7 @@ ws.addEventListener('message', (e) => {
     inputSeq = 0;
     lastSentSeq = 0;
     if (chosenColor) send({ type: 'setColor', color: chosenColor });
-    setRoomMsg('');
+    if (!wasOffline) setRoomMsg('');
     if (!inviteHandled) {
       inviteHandled = true;
       if (inviteCode !== myCode) { inviteJoinPending = true; send({ type: 'join', code: inviteCode }); }
@@ -258,7 +333,7 @@ ws.addEventListener('message', (e) => {
     scheduleRender();
     updateHUD();
   }
-});
+}
 
 function applyModeLayout(mode) {
   const modes = ['shared', 'split', 'garbage', 'relay', 'duo', 'architect'];
@@ -362,7 +437,7 @@ function sendPieceUpdate() {
 
 function setupLocalGravity() {
   const isClientAuth = state?.mode && state.mode !== 'duo' && state.mode !== 'relay';
-  const wantRunning = !!(state?.running && state?.tickMs && myPredicted && isClientAuth);
+  const wantRunning = !!(state?.running && !state.paused && !offline && state?.tickMs && myPredicted && isClientAuth);
   if (!wantRunning) {
     if (localGravityInterval) { clearInterval(localGravityInterval); localGravityInterval = null; localGravityMs = null; }
     return;
@@ -375,7 +450,7 @@ function setupLocalGravity() {
 }
 
 function localGravityTick() {
-  if (!state?.running || !myPredicted) return;
+  if (!state?.running || state.paused || offline || !myPredicted) return;
   if (state.mode === 'duo' || state.mode === 'relay') return;
   if (pendingDrop) return;
   const next = localTryMove(myPredicted, 0, 1);
@@ -402,7 +477,7 @@ function clearPendingDrop() {
 
 
 function send(payload) {
-  if (ws.readyState !== 1) return;
+  if (!ws || ws.readyState !== 1) return;
   const obj = typeof payload === 'string' ? { type: payload } : payload;
   const action = obj.type;
   if (['left','right','down','rotate','drop','hold'].includes(action)) {
@@ -469,7 +544,7 @@ const SOFT_DROP_REPEAT = 35;
 const keyTimers = {};
 
 function canControl() {
-  if (mySlot < 0 || !state?.running) return false;
+  if (mySlot < 0 || !state?.running || state.paused || offline) return false;
   if (state.mode === 'relay' && state.activeSlot !== mySlot) return false;
   if (!myBoard()) return false;
   return true;
@@ -769,8 +844,18 @@ function render() {
     scheduleRender();
   }
 
-  if (state.gameOver) {
+  const friendAway = state.players.some(p => p.away && p.id !== myId);
+  if (offline) {
+    overlayOn(ctx, c, 'CONNECTION LOST', gaveUp ? 'Refresh the page to play again' : 'Reconnecting…');
+  }
+  else if (state.paused) {
+    overlayOn(ctx, c, 'PAUSED', 'Your friend lost connection. Waiting for them…');
+  }
+  else if (state.gameOver) {
     overlayOn(ctx, c, 'GAME OVER', isTouchDevice ? 'Tap to restart' : 'Press R or Enter to restart');
+  }
+  else if (!state.running && friendAway) {
+    overlayOn(ctx, c, 'ALMOST THERE', 'Waiting for your friend to reconnect…');
   }
   else if (!state.running && state.playerCount < 2) {
     overlayOn(ctx, c, `Share code: ${myCode}`, 'Waiting for player 2…');
@@ -1013,7 +1098,9 @@ function updateHUD() {
   const parts = [];
   if (mySlot === 0) parts.push('You are Player 1 (cyan).');
   else if (mySlot === 1) parts.push('You are Player 2 (pink).');
-  if (state?.playerCount === 1) parts.push(`Share code ${myCode} to start.`);
+  if (offline) parts.push(gaveUp ? 'Disconnected. Refresh to reconnect.' : 'Connection lost. Reconnecting…');
+  else if (state?.paused) parts.push('Paused: your friend lost connection. Waiting for them to come back.');
+  else if (state?.playerCount === 1) parts.push(`Share code ${myCode} to start.`);
   else if (state?.playerCount === 2 && state?.running) parts.push('Playing.');
   else if (state?.gameOver) {
     parts.push(isTouchDevice ? 'Game over — tap the board to restart.' : 'Game over — press R or Enter to restart.');
@@ -1101,3 +1188,5 @@ function formatRelative(ts) {
   const date = new Date(ts);
   return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 }
+
+connect();

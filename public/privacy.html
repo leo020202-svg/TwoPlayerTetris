@@ -39,7 +39,8 @@
         <p>
           To run a two-player game, your browser sends the server your room code, the mode you pick, your
           piece color and your in-game moves. This is used only to run the game and is not kept once the
-          room closes.
+          room closes. So that a dropped connection can pick the game up again, the page also sends a
+          random number that exists only for that browser tab; it is forgotten when you close the tab.
         </p>
 
         <h2>Visitor counts</h2>
