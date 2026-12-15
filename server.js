@@ -664,6 +664,12 @@ function finishRound(room) {
   stats.roundFinished({ mode: room.mode, score: room.score, lines: room.lines, level: room.level, ms: end - room.roundStart });
 }
 
+function architectReset(room) {
+  room.board = emptyBoard();
+  room.architectResetAt = Date.now();
+  logRoom(room, `architect board full: wiped, level ${room.architectLevel} again`);
+}
+
 function spawnPiece(room, playerId, forcedType = null) {
   const p = room.players[playerId];
   ensureQueue(room, playerId);
@@ -672,7 +678,7 @@ function spawnPiece(room, playerId, forcedType = null) {
   const slot = room.order.indexOf(playerId);
   let x;
   if (room.mode === 'split') x = slot === 0 ? 1 : 6;
-  else if (room.mode === 'relay' || room.mode === 'duo' || room.mode === 'architect' || room.mode === 'garbage') x = 3;
+  else if (room.mode === 'relay' || room.mode === 'duo') x = 3; // one piece at a time: centre
   else x = slot === 0 ? 2 : 5;
   const piece = { type, rot: 0, x, y: 0 };
   let bad = false;
@@ -681,6 +687,11 @@ function spawnPiece(room, playerId, forcedType = null) {
     bad = collidesInHalf(room.board, piece, hMin, hMax);
   } else {
     bad = collides(room.board, piece);
+  }
+  if (bad && room.mode === 'architect') {
+    // Architect has no game over: a full board is wiped and the same shape tried again.
+    architectReset(room);
+    bad = false;
   }
   if (bad) {
     room.gameOver = true;
@@ -701,6 +712,11 @@ function resolveBoardOverlap(room, playerId) {
   )) {
     p.piece = { ...p.piece, y: p.piece.y - 1 };
     if (pieceCells(p.piece).every(([, y]) => y < 0)) {
+      if (room.mode === 'architect') {
+        architectReset(room);
+        p.piece = spawnPiece(room, playerId);
+        return false;
+      }
       room.gameOver = true;
       endGameIfNeeded(room);
       p.piece = null;
@@ -724,7 +740,7 @@ function lockPiece(room, playerId) {
     if (y >= 0 && y < ROWS && x >= 0 && x < COLS) room.board[y][x] = color;
   }
   let cleared = 0;
-  for (let r = ROWS - 1; r >= 0; r--) {
+  for (let r = ROWS - 1; r >= 0 && room.mode !== 'architect'; r--) {
     if (room.board[r].every(v => v !== 0)) {
       room.board.splice(r, 1);
       room.board.unshift(Array(COLS).fill(0));
@@ -935,6 +951,7 @@ function broadcast(room) {
     silhouetteProgress: room.mode === 'architect' ? silhouetteProgress(room) : null,
     architectLevel: room.mode === 'architect' ? room.architectLevel : null,
     architectWinAt: room.mode === 'architect' ? room.architectWinAt : null,
+    architectResetAt: room.mode === 'architect' ? (room.architectResetAt || 0) : null,
   };
   const msg = JSON.stringify(payload);
   for (const playerId of room.order) {
@@ -975,6 +992,7 @@ function startGame(room) {
   if (room.mode === 'architect') {
     room.architectLevel = 1;
     room.architectWinAt = 0;
+    room.architectResetAt = 0;
     room.silhouette = pickSilhouette(room.architectLevel);
   }
 
@@ -1254,7 +1272,8 @@ wss.on('connection', (ws, req) => {
       if (typeof pi.type !== 'string' || !TYPES.includes(pi.type)) return;
       if (typeof pi.rot !== 'number' || typeof pi.x !== 'number' || typeof pi.y !== 'number') return;
       if (!p2.piece || p2.piece.type === pi.type) {
-        p2.piece = { type: pi.type, rot: pi.rot | 0, x: pi.x | 0, y: pi.y | 0 };
+        const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v | 0));
+        p2.piece = { type: pi.type, rot: clamp(pi.rot, 0, 3), x: clamp(pi.x, -3, COLS), y: clamp(pi.y, -4, ROWS) };
         broadcast(currentRoom);
       }
       return;
@@ -1262,6 +1281,12 @@ wss.on('connection', (ws, req) => {
 
     if (msg.type === 'gameOver' && currentRoom.running) {
       if (currentRoom.mode === 'duo' || currentRoom.mode === 'relay') return;
+      if (currentRoom.mode === 'architect') {
+        architectReset(currentRoom);
+        for (const id of currentRoom.order) currentRoom.players[id].piece = spawnPiece(currentRoom, id);
+        broadcast(currentRoom);
+        return;
+      }
       logRoom(currentRoom, `game over signaled by slot=${currentRoom.order.indexOf(playerId)} score=${currentRoom.score} lines=${currentRoom.lines} level=${currentRoom.level}`);
       currentRoom.gameOver = true;
       endGameIfNeeded(currentRoom);

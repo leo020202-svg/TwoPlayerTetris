@@ -56,7 +56,7 @@ const MODE_BLURBS = {
   garbage: 'Garbage Survival: every 10 seconds, a new garbage row rises from the bottom. Keep the stack down.',
   relay: 'Relay: one piece at a time. Control alternates after every lock.',
   duo: 'Duo Controls: one shared piece. P1 moves and hard-drops, P2 rotates and holds.',
-  architect: 'Architect: fill the dashed target silhouette together. No win/lose — just collaborate.',
+  architect: 'Architect: fill the dashed target silhouette together. No win/lose — rows never clear, and a full board is simply wiped.',
 };
 
 let myId = null;
@@ -67,6 +67,8 @@ let lastClearAnim = 0;
 let flashUntil = 0;
 let lastArchitectWinAt = 0;
 let architectCelebrateUntil = 0;
+let lastArchitectResetAt = 0;
+let architectResetUntil = 0;
 let highScore = Number(localStorage.getItem('tetrisHighScore') || 0);
 
 let myPredicted = null;
@@ -119,6 +121,7 @@ const colorSwatchesEl = document.getElementById('colorSwatches');
 let chosenColor = localStorage.getItem('tetrisPlayerColor') || null;
 
 if (nameInput) nameInput.value = playerName;
+nameInput?.addEventListener('keydown', (e) => { if (e.key === 'Enter') nameInput.blur(); });
 nameInput?.addEventListener('input', () => {
   playerName = nameInput.value.slice(0, 20);
   localStorage.setItem('tetrisPlayerName', playerName);
@@ -309,6 +312,10 @@ function onServerMessage(e) {
       lastArchitectWinAt = state.architectWinAt;
       architectCelebrateUntil = performance.now() + 1800;
     }
+    if (state.architectResetAt && state.architectResetAt !== lastArchitectResetAt) {
+      lastArchitectResetAt = state.architectResetAt;
+      architectResetUntil = performance.now() + 1800;
+    }
     if (state.score > highScore) {
       highScore = state.score;
       localStorage.setItem('tetrisHighScore', String(highScore));
@@ -323,6 +330,9 @@ function onServerMessage(e) {
     lastWasGameOver = !!state.gameOver;
     // On phones the controls sit above the board; bring the play area into view
     // when a round starts.
+    // A round is starting: if the cursor is still in the name box, the game
+    // keys would type letters instead of moving pieces.
+    if (state.running && !lastWasRunning && document.activeElement === nameInput) nameInput.blur();
     if (isTouchDevice && state.running && !lastWasRunning) {
       document.querySelector('.topstats')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
@@ -527,12 +537,21 @@ newRoomBtn.addEventListener('click', () => {
   setTimeout(() => setRoomMsg(''), 1500);
 });
 
-modeSharedBtn.addEventListener('click', () => send({ type: 'setMode', mode: 'shared' }));
-modeSplitBtn.addEventListener('click', () => send({ type: 'setMode', mode: 'split' }));
-modeGarbageBtn.addEventListener('click', () => send({ type: 'setMode', mode: 'garbage' }));
-modeRelayBtn.addEventListener('click', () => send({ type: 'setMode', mode: 'relay' }));
-modeDuoBtn.addEventListener('click', () => send({ type: 'setMode', mode: 'duo' }));
-modeArchitectBtn.addEventListener('click', () => send({ type: 'setMode', mode: 'architect' }));
+// Changing mode restarts the game for both players, so ask first if a game
+// with something on the board is under way.
+function pickMode(mode) {
+  if (state?.mode === mode) return;
+  const gameUnderWay = state?.running && state.playerCount === 2
+    && (state.score > 0 || state.board?.some(row => row.some(v => v)));
+  if (gameUnderWay && !confirm('Switch mode? This ends the current game for both of you.')) return;
+  send({ type: 'setMode', mode });
+}
+modeSharedBtn.addEventListener('click', () => pickMode('shared'));
+modeSplitBtn.addEventListener('click', () => pickMode('split'));
+modeGarbageBtn.addEventListener('click', () => pickMode('garbage'));
+modeRelayBtn.addEventListener('click', () => pickMode('relay'));
+modeDuoBtn.addEventListener('click', () => pickMode('duo'));
+modeArchitectBtn.addEventListener('click', () => pickMode('architect'));
 
 joinInput.addEventListener('input', () => {
   joinInput.value = joinInput.value.toUpperCase().replace(/[^A-Z2-9]/g, '').slice(0, 4);
@@ -626,6 +645,8 @@ function attemptLocalHardDrop() {
   pendingDrop = true;
   if (pendingDropTimer) clearTimeout(pendingDropTimer);
   pendingDropTimer = setTimeout(() => { pendingDrop = false; pendingDropTimer = null; }, 1500);
+  // Show the piece landed right away instead of waiting for the server's answer.
+  myPredicted = localHardDrop(myPredicted);
   return true;
 }
 
@@ -843,6 +864,10 @@ function render() {
     drawArchitectCelebration(ctx, c, state.architectLevel);
     scheduleRender();
   }
+  else if (state.mode === 'architect' && performance.now() < architectResetUntil) {
+    overlayOn(ctx, c, 'BOARD FULL', 'Wiped clean. Try this shape again!');
+    scheduleRender();
+  }
 
   const friendAway = state.players.some(p => p.away && p.id !== myId);
   if (offline) {
@@ -866,7 +891,7 @@ function render() {
   }
 
   for (let slot = 0; slot < 2; slot++) {
-    const pl = state.players[slot];
+    const pl = state.players[state.mode === 'duo' ? 0 : slot];
     const prefix = `p${slot + 1}`;
     drawPreview(`${prefix}Hold`, pl?.hold, playerColor(slot));
     for (let i = 0; i < 3; i++) {
@@ -1093,11 +1118,13 @@ function updateHUD() {
   document.getElementById('level').textContent = state?.level ?? 1;
   document.getElementById('highScore').textContent = highScore;
   document.getElementById('p1Score').textContent = state?.players?.[0]?.score ?? 0;
-  document.getElementById('p2Score').textContent = state?.players?.[1]?.score ?? 0;
+  document.getElementById('p2Score').textContent = state?.players?.[state?.mode === 'duo' ? 0 : 1]?.score ?? 0;
 
   const parts = [];
-  if (mySlot === 0) parts.push('You are Player 1 (cyan).');
-  else if (mySlot === 1) parts.push('You are Player 2 (pink).');
+  if (mySlot === 0 || mySlot === 1) {
+    const colorName = (COLOR_NAMES[playerColor(mySlot).toLowerCase()] || '').toLowerCase();
+    parts.push(`You are Player ${mySlot + 1}${colorName ? ` (${colorName})` : ''}.`);
+  }
   if (offline) parts.push(gaveUp ? 'Disconnected. Refresh to reconnect.' : 'Connection lost. Reconnecting…');
   else if (state?.paused) parts.push('Paused: your friend lost connection. Waiting for them to come back.');
   else if (state?.playerCount === 1) parts.push(`Share code ${myCode} to start.`);
