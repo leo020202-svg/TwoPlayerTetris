@@ -1259,8 +1259,8 @@ wss.on('connection', (ws, req) => {
     // In the modes where the browser moves its own piece, a move meant for a
     // piece that has since locked or been swapped must not hit the new one.
     if (typeof msg.pid === 'number' && (msg.type === 'piece' || GAME_ACTIONS.has(msg.type))
-        && currentRoom.mode !== 'duo' && currentRoom.mode !== 'relay'
-        && msg.pid !== currentRoom.players[playerId]?.pieceId) {
+        && currentRoom.mode !== 'relay'
+        && msg.pid !== currentRoom.players[currentRoom.mode === 'duo' ? currentRoom.order[0] : playerId]?.pieceId) {
       return;
     }
 

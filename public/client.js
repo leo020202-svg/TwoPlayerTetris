@@ -76,6 +76,8 @@ let myPid = null; // the server's number for the piece myPredicted stands for
 let gameOverAt = 0;
 let inputSeq = 0;
 let lastSentSeq = 0;
+// Duo: my moves the server has not confirmed yet, as { seq, action }.
+let duoPending = [];
 let lastWasGameOver = false;
 let lastWasRunning = false;
 let pendingDrop = false;
@@ -283,6 +285,7 @@ function onServerMessage(e) {
     myPid = null;
     inputSeq = 0;
     lastSentSeq = 0;
+    duoPending = [];
     if (chosenColor) send({ type: 'setColor', color: chosenColor });
     if (!wasOffline) setRoomMsg('');
     if (!inviteHandled) {
@@ -389,9 +392,19 @@ function halfBoundsForSlot(slot) {
 
 function reconcileMyPiece() {
   if (state?.mode === 'duo') {
+    // One shared piece that the server moves. To make my own keys show at once,
+    // take the server's piece and put back on top every move of mine it has not
+    // confirmed yet. The partner's moves and the falling arrive with the server's piece.
     const slot0 = state.players.find(p => p.slot === 0);
+    const me = state.players.find(p => p.id === myId);
     const srv = slot0?.piece;
-    myPredicted = srv ? { ...srv } : null;
+    if (!srv || !state.running) { myPredicted = srv ? { ...srv } : null; duoPending = []; clearPendingDrop(); return; }
+    if (slot0.pid !== myPid || state.paused) { duoPending = []; clearPendingDrop(); myPid = slot0.pid; }
+    const seen = me?.lastSeq || 0;
+    duoPending = duoPending.filter(m => m.seq > seen);
+    let p = { type: srv.type, rot: srv.rot, x: srv.x, y: srv.y };
+    for (const m of duoPending) p = duoApply(p, m.action);
+    myPredicted = p;
     return;
   }
   if (state?.mode === 'relay') {
@@ -432,6 +445,17 @@ function reconcileMyPiece() {
       && (srv.x !== myPredicted.x || srv.y !== myPredicted.y || srv.rot !== myPredicted.rot)) {
     myPredicted = { type: srv.type, rot: srv.rot, x: srv.x, y: srv.y };
   }
+}
+
+function duoApply(piece, action) {
+  const board = myBoard();
+  if (!board) return piece;
+  if (action === 'left') return sharedTryMove(board, piece, -1, 0) || piece;
+  if (action === 'right') return sharedTryMove(board, piece, 1, 0) || piece;
+  if (action === 'down') return sharedTryMove(board, piece, 0, 1) || piece;
+  if (action === 'rotate') return sharedTryRotate(board, piece) || piece;
+  if (action === 'drop') return hardDropPos(board, piece);
+  return piece;
 }
 
 function resolveLocalOverlapIfNeeded() {
@@ -512,8 +536,8 @@ function send(payload) {
     inputSeq++;
     lastSentSeq = inputSeq;
     obj.seq = inputSeq;
-    // Which piece this move is for (only in the modes where this browser owns its piece).
-    if (state?.mode !== 'duo' && state?.mode !== 'relay' && myPid != null) obj.pid = myPid;
+    // Which piece this move is for (not in Relay, where the server goes by whose turn it is).
+    if (state?.mode !== 'relay' && myPid != null) obj.pid = myPid;
   }
   ws.send(JSON.stringify(obj));
 }
@@ -671,8 +695,24 @@ function attemptLocalHardDrop() {
 function doMove(action) {
   if (!isDuoActionAllowed(action)) return;
   if (!canControl() || !myPredicted) return;
-  // Duo: the server moves the shared piece, so just pass the key on.
-  if (state.mode === 'duo') { send(action); return; }
+  // Duo: the server moves the shared piece. Send the key and show it at once;
+  // reconcileMyPiece keeps it on screen until the server confirms it. A move that
+  // looks blocked here is still sent: the partner may have turned the piece already.
+  if (state.mode === 'duo') {
+    if (pendingDrop) return;
+    if (action === 'drop') {
+      pendingDrop = true;
+      if (pendingDropTimer) clearTimeout(pendingDropTimer);
+      pendingDropTimer = setTimeout(() => { pendingDrop = false; pendingDropTimer = null; }, 1500);
+    }
+    send(action);
+    if (action !== 'hold') {
+      duoPending.push({ seq: inputSeq, action });
+      myPredicted = duoApply(myPredicted, action);
+      scheduleRender();
+    }
+    return;
+  }
   if (pendingDrop) return;
   let moved = false;
   if (action === 'left') moved = attemptLocalMove(-1, 0);
