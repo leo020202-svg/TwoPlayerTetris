@@ -70,13 +70,14 @@ let architectCelebrateUntil = 0;
 let highScore = Number(localStorage.getItem('tetrisHighScore') || 0);
 
 let myPredicted = null;
+let myPid = null; // the server's number for the piece myPredicted stands for
+let gameOverAt = 0;
 let inputSeq = 0;
 let lastSentSeq = 0;
 let lastWasGameOver = false;
 let lastWasRunning = false;
 let pendingDrop = false;
 let pendingDropTimer = null;
-let localHoldUsed = false;
 let localGravityInterval = null;
 let localGravityMs = null;
 let lastSavedKey = null;
@@ -201,6 +202,7 @@ ws.addEventListener('message', (e) => {
     document.getElementById('p1You').hidden = mySlot !== 0;
     document.getElementById('p2You').hidden = mySlot !== 1;
     myPredicted = null;
+    myPid = null;
     inputSeq = 0;
     lastSentSeq = 0;
     if (chosenColor) send({ type: 'setColor', color: chosenColor });
@@ -237,6 +239,7 @@ ws.addEventListener('message', (e) => {
       localStorage.setItem('tetrisHighScore', String(highScore));
     }
     if (state.gameOver && !lastWasGameOver) {
+      gameOverAt = Date.now();
       saveScoreEntry();
     }
     if (!state.gameOver && lastWasGameOver) {
@@ -304,26 +307,28 @@ function reconcileMyPiece() {
     return;
   }
   if (state?.mode === 'relay') {
-    if (state.activeSlot !== mySlot) { myPredicted = null; return; }
+    if (state.activeSlot !== mySlot) { myPredicted = null; clearPendingDrop(); return; }
     const me = state.players.find(p => p.id === myId);
     const srv = me?.piece;
     if (!srv) { myPredicted = null; return; }
-    if (!myPredicted || myPredicted.type !== srv.type || (me.lastSeq || 0) >= lastSentSeq) {
+    if (!myPredicted || me.pid !== myPid || (me.lastSeq || 0) >= lastSentSeq) {
+      if (me.pid !== myPid) clearPendingDrop();
       myPredicted = { type: srv.type, rot: srv.rot, x: srv.x, y: srv.y };
+      myPid = me.pid;
     }
     return;
   }
   // Client-authoritative modes (shared / split / garbage / architect):
-  // we only adopt the server's piece position on a *type change* (= the
-  // server just spawned a fresh piece for us after a lock). For ongoing
-  // movement the client owns the piece outright, eliminating mid-flight
-  // snap-backs.
+  // we only adopt the server's piece position when the server's piece number
+  // changes (= it just spawned a fresh piece for us after a lock, hold,
+  // restart or level-up). For ongoing movement the client owns the piece
+  // outright, eliminating mid-flight snap-backs.
   const me = state.players.find(p => p.id === myId);
   if (!me?.piece) { myPredicted = null; clearPendingDrop(); return; }
   const srv = me.piece;
-  const typeChanged = !myPredicted || myPredicted.type !== srv.type;
-  if (typeChanged) {
+  if (!myPredicted || me.pid !== myPid) {
     myPredicted = { type: srv.type, rot: srv.rot, x: srv.x, y: srv.y };
+    myPid = me.pid;
     clearPendingDrop();
   }
 }
@@ -352,7 +357,7 @@ function resolveLocalOverlapIfNeeded() {
 function sendPieceUpdate() {
   if (state?.mode === 'duo' || state?.mode === 'relay') return;
   if (!myPredicted) return;
-  send({ type: 'piece', piece: { ...myPredicted } });
+  send({ type: 'piece', piece: { ...myPredicted }, pid: myPid });
 }
 
 function setupLocalGravity() {
@@ -378,7 +383,7 @@ function localGravityTick() {
     myPredicted = next;
     inputSeq++;
     lastSentSeq = inputSeq;
-    if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'down', seq: inputSeq }));
+    if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'down', seq: inputSeq, pid: myPid }));
     scheduleRender();
   } else {
     pendingDrop = true;
@@ -386,14 +391,13 @@ function localGravityTick() {
     pendingDropTimer = setTimeout(() => { pendingDrop = false; pendingDropTimer = null; }, 1500);
     inputSeq++;
     lastSentSeq = inputSeq;
-    if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'drop', seq: inputSeq }));
+    if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'drop', seq: inputSeq, pid: myPid }));
   }
 }
 
 function clearPendingDrop() {
   pendingDrop = false;
   if (pendingDropTimer) { clearTimeout(pendingDropTimer); pendingDropTimer = null; }
-  localHoldUsed = false;
 }
 
 
@@ -405,6 +409,8 @@ function send(payload) {
     inputSeq++;
     lastSentSeq = inputSeq;
     obj.seq = inputSeq;
+    // Which piece this move is for (only in the modes where this browser owns its piece).
+    if (state?.mode !== 'duo' && state?.mode !== 'relay' && myPid != null) obj.pid = myPid;
   }
   ws.send(JSON.stringify(obj));
 }
@@ -550,17 +556,20 @@ function attemptLocalHardDrop() {
 
 function doMove(action) {
   if (!isDuoActionAllowed(action)) return;
+  if (!canControl() || !myPredicted) return;
+  // Duo: the server moves the shared piece, so just pass the key on.
+  if (state.mode === 'duo') { send(action); return; }
+  if (pendingDrop) return;
   let moved = false;
   if (action === 'left') moved = attemptLocalMove(-1, 0);
   else if (action === 'right') moved = attemptLocalMove(1, 0);
   else if (action === 'down') moved = attemptLocalMove(0, 1);
   else if (action === 'rotate') moved = attemptLocalRotate();
-  else if (action === 'drop') {
-    if (!attemptLocalHardDrop()) return;
-  } else if (action === 'hold') {
-    if (!canControl() || !myPredicted || pendingDrop || localHoldUsed) return;
-    localHoldUsed = true;
-  }
+  else if (action === 'drop') moved = attemptLocalHardDrop();
+  else if (action === 'hold') moved = true; // the server allows one hold per piece
+  // Where this browser owns its piece, a move that was blocked here must not
+  // reach the server, or the two copies of the piece drift apart.
+  if (!moved && state.mode !== 'relay') return;
   send(action);
   if (moved) scheduleRender();
 }
@@ -595,14 +604,18 @@ document.addEventListener('keydown', (e) => {
     send({ type: 'restart' }); return;
   }
   if (mySlot < 0) return;
-  if (e.repeat) return;
   const k = e.key;
-  if (k === 'ArrowLeft'  || k === 'a' || k === 'A') { startRepeat('L', 'left');  e.preventDefault(); }
-  else if (k === 'ArrowRight' || k === 'd' || k === 'D') { startRepeat('R', 'right'); e.preventDefault(); }
-  else if (k === 'ArrowDown'  || k === 's' || k === 'S') { startRepeat('D', 'down', true); e.preventDefault(); }
-  else if (k === 'ArrowUp'    || k === 'w' || k === 'W') { doMove('rotate'); e.preventDefault(); }
-  else if (k === ' ') { doMove('drop'); e.preventDefault(); }
-  else if (k === 'c' || k === 'C' || k === 'Shift') { doMove('hold'); e.preventDefault(); }
+  const isGameKey = ['ArrowLeft', 'ArrowRight', 'ArrowDown', 'ArrowUp', ' ', 'a', 'A', 'd', 'D', 's', 'S', 'w', 'W', 'c', 'C', 'Shift'].includes(k);
+  if (!isGameKey) return;
+  // Also on the browser's own key repeats, or holding Down / Space scrolls the page.
+  if (k !== 'Shift') e.preventDefault();
+  if (e.repeat) return;
+  if (k === 'ArrowLeft'  || k === 'a' || k === 'A') startRepeat('L', 'left');
+  else if (k === 'ArrowRight' || k === 'd' || k === 'D') startRepeat('R', 'right');
+  else if (k === 'ArrowDown'  || k === 's' || k === 'S') startRepeat('D', 'down', true);
+  else if (k === 'ArrowUp'    || k === 'w' || k === 'W') doMove('rotate');
+  else if (k === ' ') doMove('drop');
+  else doMove('hold');
 });
 
 document.addEventListener('keyup', (e) => {
@@ -638,7 +651,7 @@ if (touchControlsEl) {
       e.preventDefault();
       btn.setPointerCapture?.(e.pointerId);
       btn.classList.add('pressed');
-      if (state?.gameOver) { send({ type: 'restart' }); return; }
+      if (state?.gameOver) { if (canRestartNow()) send({ type: 'restart' }); return; }
       if (mySlot < 0) return;
       if (repeat) startRepeat(repeat[0], action, repeat[1]);
       else doMove(action);
@@ -650,8 +663,14 @@ if (touchControlsEl) {
   }
 }
 
+// A tap in the first moment after game over is almost always a leftover from
+// playing, so it doesn't restart: the players get to see the result first.
+function canRestartNow() {
+  return Date.now() - gameOverAt > 1200;
+}
+
 canvas1.addEventListener('pointerdown', () => {
-  if (state?.gameOver) send({ type: 'restart' });
+  if (state?.gameOver && canRestartNow()) send({ type: 'restart' });
 });
 
 let renderScheduled = false;
@@ -703,7 +722,8 @@ function render() {
   let pieces;
   if (state.mode === 'duo' || state.mode === 'relay') {
     const active = state.players.find(p => p.piece);
-    pieces = active ? [{ piece: active.piece, slot: active.slot, isMe: active.id === myId }] : [];
+    // Duo: the one piece belongs to both players.
+    pieces = active ? [{ piece: active.piece, slot: active.slot, isMe: state.mode === 'duo' || active.id === myId }] : [];
   } else {
     pieces = state.players.map(p => ({
       piece: p.piece, slot: p.slot, isMe: p.id === myId,
@@ -717,7 +737,7 @@ function render() {
       const color = playerColor(p.slot);
       for (const [x, y] of ghostCellsClamped(board, effective, p.slot)) {
         if (y < 0) continue;
-        drawGhost(ctx, x, y, color, BLOCK, p.id !== myId);
+        drawGhost(ctx, x, y, color, BLOCK, !p.isMe);
       }
     }
 
@@ -725,7 +745,7 @@ function render() {
       const effective = p.isMe ? myPredicted : p.piece;
       if (!effective) continue;
       const color = playerColor(p.slot);
-      const isMe = p.id === myId;
+      const isMe = p.isMe;
       const fill = isMe ? color : hexToRgba(color, 0.55);
       const stroke = isMe ? '#fff' : hexToRgba(color, 0.35);
       for (const [x, y] of pieceCells(effective)) {

@@ -650,6 +650,9 @@ function spawnPiece(room, playerId, forcedType = null) {
     logRoom(room, `top-out on spawn slot=${slot} type=${type} mode=${room.mode}`);
     return null;
   }
+  // Every spawned piece gets a number. Browsers adopt the server's position when
+  // the number changes, and moves sent for an older piece are ignored.
+  p.pieceId = (p.pieceId || 0) + 1;
   return piece;
 }
 
@@ -870,6 +873,7 @@ function broadcast(room) {
         hold: pl?.hold ?? null,
         next: (pl?.queue ?? []).slice(0, 3),
         score: pl?.score ?? 0,
+        pid: pl?.pieceId ?? 0,
         lastSeq: pl?.lastSeq ?? 0,
         color: pl?.color ?? null,
       };
@@ -928,7 +932,6 @@ function startGame(room) {
     p.hold = null;
     p.holdUsed = false;
     p.score = 0;
-    p.lastSeq = 0;
     p.piece = null;
     ensureQueue(room, id);
   }
@@ -1063,6 +1066,9 @@ wss.on('connection', (ws, req) => {
     const currentRoom = rooms.get(ws.roomCode);
     if (!currentRoom) return;
     if (currentRoom.running && (msg.type === 'piece' || GAME_ACTIONS.has(msg.type))) currentRoom.lastInputAt = Date.now();
+    // Note the sender's latest move number even if the move ends up ignored: the
+    // browser waits for this number before it trusts the server's position (Relay).
+    if (GAME_ACTIONS.has(msg.type)) recordSeq(currentRoom.players[playerId], msg);
 
     if (msg.type === 'join') {
       const target = typeof msg.code === 'string' ? msg.code.toUpperCase().trim() : '';
@@ -1132,6 +1138,14 @@ wss.on('connection', (ws, req) => {
       return;
     }
 
+    // In the modes where the browser moves its own piece, a move meant for a
+    // piece that has since locked or been swapped must not hit the new one.
+    if (typeof msg.pid === 'number' && (msg.type === 'piece' || GAME_ACTIONS.has(msg.type))
+        && currentRoom.mode !== 'duo' && currentRoom.mode !== 'relay'
+        && msg.pid !== currentRoom.players[playerId]?.pieceId) {
+      return;
+    }
+
     if (msg.type === 'piece' && currentRoom.running) {
       if (currentRoom.mode === 'duo' || currentRoom.mode === 'relay') return;
       const pi = msg.piece;
@@ -1170,7 +1184,6 @@ wss.on('connection', (ws, req) => {
 
     const p = currentRoom.players[effectiveId];
     if (!p) return;
-    recordSeq(p, msg);
 
     switch (msg.type) {
       case 'left':   tryPlayerMove(currentRoom, effectiveId, -1, 0); break;
