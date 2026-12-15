@@ -1029,7 +1029,7 @@ function startGame(room) {
   room.roundOpen = true;
   room.roundStart = room.lastInputAt = Date.now();
   room.roundInternal = roomIsInternal(room);
-  if (!room.roundInternal) stats.roundStarted(room.order.map((id) => room.sockets[id]?.playerKey));
+  if (!room.roundInternal) stats.roundStarted(room.order.map((id) => room.sockets[id]?.playerKey), room.mode);
   logRoom(room, `game started mode=${room.mode} players=${room.order.length} silhouette=${room.silhouette?.name || '-'} tickMs=${tickSpeedMs(room)}`);
   broadcast(room);
 }
@@ -1087,7 +1087,9 @@ function setRoomMode(room, mode) {
   }
   if (room.mode === mode) return;
   logRoom(room, `mode changed ${room.mode} -> ${mode}`);
+  finishRound(room); // the round being left counts under its own mode
   room.mode = mode;
+  if (!roomIsInternal(room)) stats.modePicked(mode);
   if (room.order.length === 2) {
     startGame(room);
   } else {

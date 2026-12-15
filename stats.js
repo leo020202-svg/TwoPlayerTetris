@@ -53,7 +53,15 @@ const emptyDay = () => ({
   visitors: 0, pageViews: 0, gameLoads: 0, friendsJoined: 0, rounds: 0, mobile: 0, bots: 0, requests: 0,
   roundsFinished: 0, playMs: 0, players: 0, newPlayers: 0,
   pages: {}, sources: {}, gameSources: {}, joinSources: {},
+  modes: {}, // mode -> { picked, rounds, finished, playMs } (since 16 Dec 2026)
 });
+
+const MODE_FIELDS = ['picked', 'rounds', 'finished', 'playMs'];
+function modeCounts(day, mode) {
+  day.modes ??= {};
+  return (day.modes[mode] ??= { picked: 0, rounds: 0, finished: 0, playMs: 0 });
+}
+const okMode = (mode) => typeof mode === 'string' && /^[a-z]{2,20}$/.test(mode);
 
 const add = (obj, field, n = 1) => { obj[field] = (obj[field] || 0) + n; };
 
@@ -211,10 +219,19 @@ export function createStats({ file, ownHosts, saveMs = 30_000, keepDays = 400, l
       dirty = true;
     },
 
+    // Someone pressed a mode button (every room starts in Shared, so this shows
+    // which modes people choose on purpose).
+    modePicked(mode) {
+      if (!okMode(mode)) return;
+      add(modeCounts(currentDay(), mode), 'picked');
+      dirty = true;
+    },
+
     // playerIds: the random IDs the players' browsers sent (may be empty).
-    roundStarted(playerIds = []) {
+    roundStarted(playerIds = [], mode) {
       const day = currentDay();
       add(day, 'rounds');
+      if (okMode(mode)) add(modeCounts(day, mode), 'rounds');
       for (const id of playerIds) {
         if (typeof id !== 'string' || !/^[a-f0-9]{16,64}$/.test(id)) continue;
         const hash = crypto.createHash('sha256').update(`tpt-player|${id}`).digest('hex').slice(0, 16);
@@ -228,7 +245,9 @@ export function createStats({ file, ownHosts, saveMs = 30_000, keepDays = 400, l
     roundFinished({ mode, score, lines, level, ms }) {
       const day = currentDay();
       add(day, 'roundsFinished');
-      add(day, 'playMs', Math.max(0, Math.min(MAX_ROUND_MS, Math.round(ms) || 0)));
+      const played = Math.max(0, Math.min(MAX_ROUND_MS, Math.round(ms) || 0));
+      add(day, 'playMs', played);
+      if (okMode(mode)) { const m = modeCounts(day, mode); add(m, 'finished'); add(m, 'playMs', played); }
       if (typeof mode === 'string' && score > 0) {
         const best = state.best[mode];
         if (!best || score > best.score) state.best[mode] = { score, lines, level, date: state.current.date };
@@ -276,6 +295,10 @@ function sumDays(days, keys) {
     for (const [k, n] of Object.entries(day.sources || {})) total.sources[k] = (total.sources[k] || 0) + n;
     for (const [k, n] of Object.entries(day.gameSources || {})) total.gameSources[k] = (total.gameSources[k] || 0) + n;
     for (const [k, n] of Object.entries(day.joinSources || {})) total.joinSources[k] = (total.joinSources[k] || 0) + n;
+    for (const [mode, c] of Object.entries(day.modes || {})) {
+      const t = (total.modes[mode] ??= { picked: 0, rounds: 0, finished: 0, playMs: 0 });
+      for (const f of MODE_FIELDS) t[f] += c[f] || 0;
+    }
   }
   return total;
 }
@@ -360,6 +383,21 @@ function renderHtml(state) {
     .map(([mode, b]) => `<tr><td>${esc(MODE_NAMES[mode] || mode)}</td><td>${num(b.score)}</td><td>${num(b.lines)}</td><td>${num(b.level)}</td><td>${esc(dayLabel(b.date))}</td></tr>`).join('')
     || '<tr><td class="muted">No finished rounds yet</td><td></td><td></td><td></td><td></td></tr>';
 
+  // Modes: all days that have per-mode counts, plus the last 7 days
+  const modeKeys = Object.keys(days).filter((k) => days[k].modes && Object.keys(days[k].modes).length);
+  const modeAll = sumDays(days, modeKeys).modes;
+  const modeWeek = sumDays(days, daysBack(7)).modes;
+  const totalHours = Object.values(modeAll).reduce((a, m) => a + m.playMs, 0);
+  const modeRows = Object.keys(MODE_NAMES)
+    .map((mode) => [mode, modeAll[mode] || { picked: 0, rounds: 0, finished: 0, playMs: 0 }])
+    .sort((a, b) => b[1].playMs - a[1].playMs || b[1].rounds - a[1].rounds)
+    .map(([mode, m]) => {
+      const avg = m.finished ? `${(m.playMs / m.finished / 60_000).toFixed(1)} min` : '';
+      const share = totalHours ? `${Math.round((100 * m.playMs) / totalHours)}%` : '';
+      return `<tr${m.rounds ? '' : ' class="zero"'}><td>${esc(MODE_NAMES[mode])}</td><td>${num(m.picked)}</td><td>${num(modeWeek[mode]?.rounds)}</td><td>${num(m.rounds)}</td><td>${hours(m.playMs)}</td><td>${share}</td><td>${avg}</td></tr>`;
+    }).join('');
+  const modeSince = modeKeys.length ? dayLabel(modeKeys.sort()[0]) : 'now';
+
   const sinceLabel = new Date(state.since).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' });
   const asOf = new Date().toISOString().slice(11, 16);
 
@@ -384,6 +422,12 @@ ${dailyRows}
 <tr><td>All time</td><td>${num(players.allTime)}</td><td>${num(players.returning)}</td><td>${hours(tracked.playMs)}</td><td>${num(tracked.roundsFinished)}</td><td>${avgMin.toFixed(1)} min</td></tr>
 <tr><td>Last 7 days</td><td>${num(players.last7Days)}</td><td></td><td>${hours(sumDays(days, daysBack(7)).playMs)}</td><td>${num(sumDays(days, daysBack(7)).roundsFinished)}</td><td></td></tr>
 </table></div>
+<h2>Modes (counting since ${esc(modeSince)})</h2>
+<div class="scroll"><table>
+<tr><th>Mode</th><th>Picked</th><th>Rounds, 7 days</th><th>Rounds, all</th><th>Hours played</th><th>Share of play time</th><th>Average round</th></tr>
+${modeRows}
+</table></div>
+<p class="muted">Every room starts in Shared, so "Picked" (a player pressed that mode's button) shows what people choose on purpose; Shared's rounds include everyone who never switched.</p>
 <h2>Best scores by mode</h2>
 <div class="scroll"><table>
 <tr><th>Mode</th><th>Score</th><th>Lines</th><th>Level</th><th>Day</th></tr>
