@@ -1183,7 +1183,7 @@ wss.on('connection', (ws, req) => {
     if (currentRoom.running && (msg.type === 'piece' || GAME_ACTIONS.has(msg.type))) currentRoom.lastInputAt = Date.now();
     // Note the sender's latest move number even if the move ends up ignored: the
     // browser waits for this number before it trusts the server's position (Relay).
-    if (GAME_ACTIONS.has(msg.type)) recordSeq(currentRoom.players[playerId], msg);
+    if (GAME_ACTIONS.has(msg.type) || msg.type === 'piece') recordSeq(currentRoom.players[playerId], msg);
 
     if (msg.type === 'join') {
       const target = typeof msg.code === 'string' ? msg.code.toUpperCase().trim() : '';

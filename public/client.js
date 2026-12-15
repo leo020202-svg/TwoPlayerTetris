@@ -370,6 +370,9 @@ function applyModeLayout(mode) {
 }
 
 function setCanvasSize(c, block) {
+  // Setting a canvas's size wipes it and rebuilds its memory, even to the same
+  // value, and this runs on every server message: only do it when it changes.
+  if (c.width === COLS * block && c.height === ROWS * block) return;
   c.width = COLS * block;
   c.height = ROWS * block;
   c.style.width = (COLS * block) + 'px';
@@ -411,10 +414,23 @@ function reconcileMyPiece() {
   const me = state.players.find(p => p.id === myId);
   if (!me?.piece) { myPredicted = null; clearPendingDrop(); return; }
   const srv = me.piece;
-  if (!myPredicted || me.pid !== myPid) {
+  // While the game is paused (a player is reconnecting) the server ignores moves,
+  // so a move sent just before the pause reached us may not have counted: take
+  // the server's position again.
+  if (!myPredicted || me.pid !== myPid || state.paused) {
     myPredicted = { type: srv.type, rot: srv.rot, x: srv.x, y: srv.y };
     myPid = me.pid;
     clearPendingDrop();
+    return;
+  }
+  // Self-check: once the server has handled every move we sent, its copy of the
+  // piece and ours must be the same. They can differ when the server refused a
+  // move we had already shown (the other player's piece locked there first, more
+  // likely with a slow connection). Take the server's copy, or the piece would
+  // land somewhere else than drawn.
+  if (!pendingDrop && (me.lastSeq || 0) === lastSentSeq
+      && (srv.x !== myPredicted.x || srv.y !== myPredicted.y || srv.rot !== myPredicted.rot)) {
+    myPredicted = { type: srv.type, rot: srv.rot, x: srv.x, y: srv.y };
   }
 }
 
@@ -442,7 +458,9 @@ function resolveLocalOverlapIfNeeded() {
 function sendPieceUpdate() {
   if (state?.mode === 'duo' || state?.mode === 'relay') return;
   if (!myPredicted) return;
-  send({ type: 'piece', piece: { ...myPredicted }, pid: myPid });
+  inputSeq++;
+  lastSentSeq = inputSeq;
+  send({ type: 'piece', piece: { ...myPredicted }, pid: myPid, seq: inputSeq });
 }
 
 function setupLocalGravity() {
