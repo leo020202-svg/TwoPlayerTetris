@@ -87,6 +87,9 @@ html, body {
 
 .btn:hover { background: #1a2747; }
 
+.share-result { display: block; width: 100%; margin: 0 0 10px; padding: 12px; font-size: 13px; }
+.share-result[hidden] { display: none; }
+
 .btn.primary {
   background: #4ccfff;
   color: #04101c;
@@ -723,6 +726,7 @@ kbd {
   /* Board first on narrow screens, with the touch pad right under it */
   #board, #board2 { order: -2; }
   .touch-controls { order: -1; }
+  .gameArea > .share-result { order: -1; grid-column: 1 / -1; max-width: 340px; margin: 0 auto; }
   .leaderboard th, .leaderboard td { padding: 8px 6px; }
 }
 

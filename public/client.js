@@ -80,6 +80,8 @@ let lastSentSeq = 0;
 let duoPending = [];
 let lastWasGameOver = false;
 let lastWasRunning = false;
+let roundStartAt = 0;
+let roundMode = null;
 let pendingDrop = false;
 let pendingDropTimer = null;
 let localGravityInterval = null;
@@ -339,6 +341,7 @@ function onServerMessage(e) {
     if (isTouchDevice && state.running && !lastWasRunning) {
       document.querySelector('.topstats')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
+    if ((state.running && !lastWasRunning) || state.mode !== roundMode) { roundStartAt = Date.now(); roundMode = state.mode; }
     lastWasRunning = !!state.running;
     reconcileMyPiece();
     setupLocalGravity();
@@ -1171,6 +1174,7 @@ function overlayOn(g, c, title, subtitle) {
 }
 
 function updateHUD() {
+  updateShareButton();
   document.getElementById('teamScore').textContent = state?.score ?? 0;
   document.getElementById('lines').textContent = state?.lines ?? 0;
   document.getElementById('level').textContent = state?.level ?? 1;
@@ -1201,6 +1205,97 @@ function setRoomMsg(text, kind) {
   roomMsgEl.textContent = text;
   roomMsgEl.className = 'room-msg' + (kind === 'info' ? ' info' : '');
 }
+
+// ---- result card: a picture of the finished round to post or send ----
+const shareResultBtn = document.getElementById('shareResult');
+
+function updateShareButton() {
+  if (!shareResultBtn) return;
+  shareResultBtn.hidden = !(state?.gameOver && state.score > 0 && state.mode !== 'architect');
+}
+
+function fmtTime(ms) {
+  const s = Math.max(0, Math.round(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+function drawResultCard() {
+  const W = 1200, H = 630;
+  const c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  const font = (w, px) => `${w} ${px}px ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif`;
+  g.fillStyle = '#0b1020';
+  g.fillRect(0, 0, W, H);
+
+  // The final board on the right.
+  const board = state.board || [];
+  const cell = 26, bw = COLS * cell, bh = ROWS * cell, bx = W - bw - 70, by = (H - bh) / 2;
+  g.fillStyle = '#060a16';
+  g.fillRect(bx - 6, by - 6, bw + 12, bh + 12);
+  g.strokeStyle = '#26335a'; g.lineWidth = 2;
+  g.strokeRect(bx - 6, by - 6, bw + 12, bh + 12);
+  for (let r = 0; r < ROWS; r++) for (let x = 0; x < COLS; x++) {
+    const v = board[r]?.[x];
+    if (v) drawBlock(g, bx + x * cell, by + r * cell, cell, lockedCellColor(v), 'rgba(0,0,0,0.35)');
+  }
+
+  // Text on the left.
+  const lx = 70;
+  g.textAlign = 'left';
+  g.fillStyle = '#7f8bb0'; g.font = font(800, 26);
+  g.fillText('TWO PLAYER TETRIS', lx, 92);
+  g.fillStyle = '#4ccfff'; g.font = font(800, 30);
+  g.fillText(`${(MODE_LABELS[state.mode] || state.mode).toUpperCase()} MODE`, lx, 142);
+  g.fillStyle = '#ffffff'; g.font = font(900, 120);
+  g.fillText(String(state.score), lx, 280);
+  g.fillStyle = '#7f8bb0'; g.font = font(700, 24);
+  g.fillText('TEAM SCORE', lx, 318);
+  const stats = [['LINES', state.lines || 0], ['LEVEL', state.level || 1]];
+  if (roundStartAt && gameOverAt > roundStartAt) stats.push(['TIME', fmtTime(gameOverAt - roundStartAt)]);
+  stats.forEach(([label, val], i) => {
+    const x = lx + i * 160;
+    g.fillStyle = '#ffffff'; g.font = font(800, 48); g.fillText(String(val), x, 410);
+    g.fillStyle = '#7f8bb0'; g.font = font(700, 20); g.fillText(label, x, 440);
+  });
+  const name = (playerName || '').trim();
+  g.fillStyle = '#cfd4e6'; g.font = font(600, 26);
+  g.fillText(name ? `${name.slice(0, 20)} + a friend` : 'Played with a friend', lx, 505);
+  g.fillStyle = '#4ccfff'; g.font = font(800, 28);
+  g.fillText('Beat it: twoplayertetris.com', lx, 560);
+  return c;
+}
+
+async function shareResult() {
+  if (!state?.gameOver) return;
+  const c = drawResultCard();
+  const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
+  const url = `${location.origin}/?utm_source=result_card`;
+  const text = `We scored ${state.score} in ${MODE_LABELS[state.mode] || state.mode} mode on Two Player Tetris. Can you beat it?`;
+  const file = blob ? new File([blob], 'two-player-tetris-result.png', { type: 'image/png' }) : null;
+  try {
+    if (file && navigator.canShare?.({ files: [file] })) {
+      await navigator.share({ files: [file], text: `${text} ${url}` });
+      return;
+    }
+  } catch (err) {
+    if (err?.name === 'AbortError') return;
+  }
+  // No share sheet with pictures (most computers): save the picture and copy the text.
+  if (blob) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'two-player-tetris-result.png';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  }
+  try { await navigator.clipboard.writeText(`${text} ${url}`); setStatus('Picture saved, and the text with the link is copied. Paste it with the picture.'); }
+  catch { setStatus('Picture saved. Add the link twoplayertetris.com when you post it.'); }
+}
+
+shareResultBtn?.addEventListener('click', shareResult);
+// On phones the info panel is far below the board: put the button right under the board.
+if (isTouchDevice && shareResultBtn) document.getElementById('touchControls')?.before(shareResultBtn);
 
 function saveScoreEntry() {
   if (!state || state.score <= 0) return;
