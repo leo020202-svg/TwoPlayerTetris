@@ -612,6 +612,18 @@ function hardDropPosInHalf(board, piece, halfMin, halfMax) {
 function endGameIfNeeded(room) {
   room.running = false;
   clearRoomTimers(room);
+  finishRound(room);
+}
+
+// A round ended (game over, a player left, mode changed): record its length and
+// score once. Time counts only up to 30 s after the last move, so two idle tabs
+// don't log hours.
+function finishRound(room) {
+  if (!room.roundOpen) return;
+  room.roundOpen = false;
+  if (room.roundInternal) return;
+  const end = Math.min(Date.now(), (room.lastInputAt || room.roundStart) + 30_000);
+  stats.roundFinished({ mode: room.mode, score: room.score, lines: room.lines, level: room.level, ms: end - room.roundStart });
 }
 
 function spawnPiece(room, playerId, forcedType = null) {
@@ -887,6 +899,7 @@ function broadcast(room) {
 }
 
 function startGame(room) {
+  finishRound(room);
   clearRoomTimers(room);
   room.running = true;
   room.gameOver = false;
@@ -939,7 +952,10 @@ function startGame(room) {
     room.garbageInterval = setInterval(() => raiseGarbage(room), GARBAGE_INTERVAL_MS);
   }
 
-  if (!roomIsInternal(room)) stats.roundStarted();
+  room.roundOpen = true;
+  room.roundStart = room.lastInputAt = Date.now();
+  room.roundInternal = roomIsInternal(room);
+  if (!room.roundInternal) stats.roundStarted(room.order.map((id) => room.sockets[id]?.playerKey));
   logRoom(room, `game started mode=${room.mode} players=${room.order.length} silhouette=${room.silhouette?.name || '-'} tickMs=${tickSpeedMs(room)}`);
   broadcast(room);
 }
@@ -952,6 +968,7 @@ function roomIsInternal(room) {
 function stopGame(room) {
   clearRoomTimers(room);
   room.running = false;
+  finishRound(room);
 }
 
 function addPlayerToRoom(room, ws, playerId) {
@@ -1028,7 +1045,11 @@ wss.on('connection', (ws, req) => {
   ws.playerId = playerId;
   ws.connectIp = (req?.headers?.['fly-client-ip']) || req?.socket?.remoteAddress || '?';
   ws.internal = stats.isInternal(req);
-  stats.gameLoad(req, ws.connectIp, ws.internal);
+  // The page sends its random player ID and where it came from on the socket URL.
+  const connectQuery = new URL(req?.url || '/', 'http://x').searchParams;
+  ws.playerKey = /^[a-f0-9]{16,64}$/.test(connectQuery.get('p') || '') ? connectQuery.get('p') : null;
+  ws.source = stats.sourceFor(connectQuery);
+  stats.gameLoad(req, ws.connectIp, ws.internal, ws.source);
 
   const room = createRoom();
   addPlayerToRoom(room, ws, playerId);
@@ -1041,6 +1062,7 @@ wss.on('connection', (ws, req) => {
     try { msg = JSON.parse(data); } catch { return; }
     const currentRoom = rooms.get(ws.roomCode);
     if (!currentRoom) return;
+    if (currentRoom.running && (msg.type === 'piece' || GAME_ACTIONS.has(msg.type))) currentRoom.lastInputAt = Date.now();
 
     if (msg.type === 'join') {
       const target = typeof msg.code === 'string' ? msg.code.toUpperCase().trim() : '';
@@ -1064,7 +1086,7 @@ wss.on('connection', (ws, req) => {
       deleteRoomIfEmpty(currentRoom);
       addPlayerToRoom(targetRoom, ws, playerId);
       sendWelcome(ws, targetRoom, playerId);
-      if (targetRoom.order.length === 2 && !roomIsInternal(targetRoom)) stats.friendJoined();
+      if (targetRoom.order.length === 2 && !roomIsInternal(targetRoom)) stats.friendJoined(ws.source);
       logLine(`player=${playerId} joined room=${targetRoom.code} slot=${targetRoom.order.indexOf(playerId)} (left room=${oldCode})`);
       if (targetRoom.order.length === 2 && !targetRoom.running && !targetRoom.gameOver) {
         startGame(targetRoom);

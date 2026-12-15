@@ -161,8 +161,31 @@ function pickColor(c) {
   send({ type: 'setColor', color: c });
 }
 
+// A random ID kept in this browser so the site's own stats can tell a returning
+// player from a new one. It is not linked to a name or anything else.
+function playerKey() {
+  try {
+    let k = localStorage.getItem('tptPlayer');
+    if (!/^[a-f0-9]{32}$/.test(k || '')) {
+      k = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+      localStorage.setItem('tptPlayer', k);
+    }
+    return k;
+  } catch { return ''; }
+}
+
+// An invite link (?room=ABCD) joins that room as soon as we're connected.
+const inviteCode = (new URLSearchParams(location.search).get('room') || '').toUpperCase().trim();
+let inviteHandled = !/^[A-Z2-9]{4}$/.test(inviteCode);
+let inviteJoinPending = false;
+
+function inviteLink(code) {
+  return `${location.origin}/?room=${code}`;
+}
+
 const wsProto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-const ws = new WebSocket(`${wsProto}//${location.host}`);
+const wsQuery = new URLSearchParams({ p: playerKey(), s: location.search.slice(0, 300), r: document.referrer.slice(0, 300) });
+const ws = new WebSocket(`${wsProto}//${location.host}/?${wsQuery}`);
 
 ws.addEventListener('open', () => setStatus('Connecting...'));
 ws.addEventListener('close', () => setStatus('Disconnected. Refresh to reconnect.'));
@@ -174,6 +197,7 @@ ws.addEventListener('message', (e) => {
     mySlot = msg.slot;
     myCode = msg.code;
     roomCodeEl.textContent = myCode;
+    if (myCode === inviteCode) inviteJoinPending = false;
     document.getElementById('p1You').hidden = mySlot !== 0;
     document.getElementById('p2You').hidden = mySlot !== 1;
     myPredicted = null;
@@ -181,8 +205,18 @@ ws.addEventListener('message', (e) => {
     lastSentSeq = 0;
     if (chosenColor) send({ type: 'setColor', color: chosenColor });
     setRoomMsg('');
+    if (!inviteHandled) {
+      inviteHandled = true;
+      if (inviteCode !== myCode) { inviteJoinPending = true; send({ type: 'join', code: inviteCode }); }
+      // Drop ?room= from the address bar so a refresh or a copied URL doesn't
+      // try to join an old room.
+      try { history.replaceState(null, '', location.pathname); } catch {}
+    }
   } else if (msg.type === 'error') {
-    setRoomMsg(msg.message, 'error');
+    setRoomMsg(inviteJoinPending
+      ? `${msg.message}: that invite link has ended. Ask your friend to send a new one.`
+      : msg.message, 'error');
+    inviteJoinPending = false;
   } else if (msg.type === 'state') {
     state = msg;
     applyModeLayout(state.mode);
@@ -375,13 +409,25 @@ function send(payload) {
   ws.send(JSON.stringify(obj));
 }
 
+// Invite: on phones open the share sheet, elsewhere copy a link that drops the
+// friend straight into this room.
 copyBtn.addEventListener('click', async () => {
+  if (!/^[A-Z2-9]{4}$/.test(myCode)) return;
+  const link = inviteLink(myCode);
+  if (isTouchDevice && navigator.share) {
+    try {
+      await navigator.share({ title: 'Two Player Tetris', text: `Play co-op with me, room ${myCode}:`, url: link });
+      return;
+    } catch (err) {
+      if (err?.name === 'AbortError') return;
+    }
+  }
   try {
-    await navigator.clipboard.writeText(myCode);
-    setRoomMsg('Code copied', 'info');
-    setTimeout(() => setRoomMsg(''), 1500);
+    await navigator.clipboard.writeText(link);
+    setRoomMsg('Invite link copied: send it to your friend', 'info');
+    setTimeout(() => setRoomMsg(''), 2500);
   } catch {
-    setRoomMsg('Copy failed — select the code manually', 'error');
+    setRoomMsg(`Copy failed. Send your friend: ${link}`, 'error');
   }
 });
 

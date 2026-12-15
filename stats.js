@@ -11,13 +11,20 @@
 // Privacy: no IP addresses or browser strings are stored. Unique visitors are
 // counted with a salted hash, and the salt is replaced every day, so nobody can
 // be followed from one day to the next.
+//
+// Players (since 15 Dec 2026): the game keeps a random ID in the browser's
+// local storage. The server stores only a hash of it, with the first and last
+// day it played a round, so returning players can be told from new ones. It is
+// never linked to an IP address, a name or anything else.
 
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 
 const VERSION = 2;
-const NUM_FIELDS = ['visitors', 'pageViews', 'gameLoads', 'friendsJoined', 'rounds', 'mobile', 'bots', 'requests'];
+const NUM_FIELDS = ['visitors', 'pageViews', 'gameLoads', 'friendsJoined', 'rounds', 'mobile', 'bots', 'requests',
+  'roundsFinished', 'playMs', 'players', 'newPlayers'];
+const MAX_ROUND_MS = 2 * 3_600_000; // a round longer than this is someone who walked away
 const MAX_KEYS = 60; // distinct pages/sources kept per day, so junk referrers can't bloat the file
 const DAY_MS = 86_400_000;
 
@@ -44,8 +51,11 @@ const today = () => new Date().toISOString().slice(0, 10);
 const daysBack = (n) => Array.from({ length: n }, (_, i) => new Date(Date.now() - i * DAY_MS).toISOString().slice(0, 10));
 const emptyDay = () => ({
   visitors: 0, pageViews: 0, gameLoads: 0, friendsJoined: 0, rounds: 0, mobile: 0, bots: 0, requests: 0,
-  pages: {}, sources: {},
+  roundsFinished: 0, playMs: 0, players: 0, newPlayers: 0,
+  pages: {}, sources: {}, gameSources: {}, joinSources: {},
 });
+
+const add = (obj, field, n = 1) => { obj[field] = (obj[field] || 0) + n; };
 
 function isHuman(ua) {
   return typeof ua === 'string' && ua.startsWith('Mozilla/5.0') && !BOT_UA.test(ua);
@@ -65,6 +75,7 @@ function bump(counts, key) {
 function sourceOf(referrer, query, ownHosts) {
   const utm = (query.get('utm_source') || '').toLowerCase().replace(/[^a-z0-9._-]/g, '').slice(0, 40);
   if (utm) return `utm:${utm}`;
+  if (query.has('room')) return 'invite link';
   if (!referrer) {
     if (query.has('fbclid')) return 'facebook';
     if (query.has('gclid')) return 'google ads';
@@ -82,6 +93,8 @@ function sourceOf(referrer, query, ownHosts) {
 export function createStats({ file, ownHosts, saveMs = 30_000, keepDays = 400, logErr = console.error }) {
   let dirty = false;
   const state = load() || { version: VERSION, since: new Date().toISOString(), days: {}, current: null };
+  state.best ??= {};    // mode -> { score, lines, level, date }
+  state.players ??= {}; // hash of the browser's random player ID -> { first, last } day
   let visitorHashes = new Set(state.current?.date === today() ? state.current.hashes || [] : []);
   rollover();
   setInterval(save, saveMs).unref();
@@ -171,18 +184,57 @@ export function createStats({ file, ownHosts, saveMs = 30_000, keepDays = 400, l
     },
 
     // The game page opened its connection to the server.
-    gameLoad(req, ip, internal) {
+    gameLoad(req, ip, internal, source) {
       if (internal) return;
       const ua = req.headers['user-agent'] || '';
       const day = currentDay();
       dirty = true;
       if (!isHuman(ua)) { day.bots++; return; }
       day.gameLoads++;
+      if (source) { day.gameSources ??= {}; bump(day.gameSources, source); }
       countVisitor(day, ip, ua);
     },
 
-    friendJoined() { currentDay().friendsJoined++; dirty = true; },
-    roundStarted() { currentDay().rounds++; dirty = true; },
+    // Where a game page came from, sent by the page on its WebSocket URL.
+    sourceFor(query) {
+      const ref = query.get('r') || '';
+      let inner;
+      try { inner = new URLSearchParams(query.get('s') || ''); } catch { inner = new URLSearchParams(); }
+      return sourceOf(ref, inner, ownHosts) || '(own pages)';
+    },
+
+    friendJoined(source) {
+      const day = currentDay();
+      add(day, 'friendsJoined');
+      day.joinSources ??= {};
+      if (source) bump(day.joinSources, source);
+      dirty = true;
+    },
+
+    // playerIds: the random IDs the players' browsers sent (may be empty).
+    roundStarted(playerIds = []) {
+      const day = currentDay();
+      add(day, 'rounds');
+      for (const id of playerIds) {
+        if (typeof id !== 'string' || !/^[a-f0-9]{16,64}$/.test(id)) continue;
+        const hash = crypto.createHash('sha256').update(`tpt-player|${id}`).digest('hex').slice(0, 16);
+        const seen = state.players[hash];
+        if (!seen) { state.players[hash] = { first: state.current.date, last: state.current.date }; add(day, 'players'); add(day, 'newPlayers'); }
+        else if (seen.last !== state.current.date) { seen.last = state.current.date; add(day, 'players'); }
+      }
+      dirty = true;
+    },
+
+    roundFinished({ mode, score, lines, level, ms }) {
+      const day = currentDay();
+      add(day, 'roundsFinished');
+      add(day, 'playMs', Math.max(0, Math.min(MAX_ROUND_MS, Math.round(ms) || 0)));
+      if (typeof mode === 'string' && score > 0) {
+        const best = state.best[mode];
+        if (!best || score > best.score) state.best[mode] = { score, lines, level, date: state.current.date };
+      }
+      dirty = true;
+    },
 
     keyOk(given) {
       const key = process.env.STATS_KEY;
@@ -197,7 +249,10 @@ export function createStats({ file, ownHosts, saveMs = 30_000, keepDays = 400, l
     report(format) {
       rollover();
       if (format === 'json') {
-        const body = JSON.stringify({ since: state.since, generatedAt: new Date().toISOString(), days: state.days }, null, 2);
+        const body = JSON.stringify({
+          since: state.since, generatedAt: new Date().toISOString(),
+          best: state.best, uniquePlayers: playerSummary(state), days: state.days,
+        }, null, 2);
         return { type: 'application/json; charset=utf-8', body };
       }
       return { type: 'text/html; charset=utf-8', body: renderHtml(state) };
@@ -219,9 +274,25 @@ function sumDays(days, keys) {
     for (const f of NUM_FIELDS) total[f] += day[f] || 0;
     for (const [k, n] of Object.entries(day.pages || {})) total.pages[k] = (total.pages[k] || 0) + n;
     for (const [k, n] of Object.entries(day.sources || {})) total.sources[k] = (total.sources[k] || 0) + n;
+    for (const [k, n] of Object.entries(day.gameSources || {})) total.gameSources[k] = (total.gameSources[k] || 0) + n;
+    for (const [k, n] of Object.entries(day.joinSources || {})) total.joinSources[k] = (total.joinSources[k] || 0) + n;
   }
   return total;
 }
+
+// True unique players (not added up day by day), from the stored player hashes.
+function playerSummary(state) {
+  const all = Object.values(state.players || {});
+  const week = daysBack(7).at(-1);
+  return {
+    allTime: all.length,
+    returning: all.filter((p) => p.first !== p.last).length,
+    last7Days: all.filter((p) => p.last >= week).length,
+  };
+}
+
+const hours = (ms) => (ms / 3_600_000).toLocaleString('en-US', { maximumFractionDigits: 1 });
+const MODE_NAMES = { shared: 'Shared', split: 'Split', garbage: 'Garbage', relay: 'Relay', duo: 'Duo Controls', architect: 'Architect' };
 
 const sorted = (counts) => Object.entries(counts).sort((a, b) => b[1] - a[1]);
 
@@ -281,6 +352,14 @@ function renderHtml(state) {
   const listRows = (counts) => sorted(counts).slice(0, 15).map(([k, n]) => `<tr><td>${esc(k)}</td><td>${num(n)}</td></tr>`).join('')
     || '<tr><td class="muted">Nothing yet</td><td></td></tr>';
 
+  const players = playerSummary(state);
+  const trackedKeys = Object.keys(days).filter((k) => days[k].roundsFinished);
+  const tracked = sumDays(days, trackedKeys);
+  const avgMin = tracked.roundsFinished ? tracked.playMs / tracked.roundsFinished / 60_000 : 0;
+  const bestRows = Object.entries(state.best || {}).sort((a, b) => b[1].score - a[1].score)
+    .map(([mode, b]) => `<tr><td>${esc(MODE_NAMES[mode] || mode)}</td><td>${num(b.score)}</td><td>${num(b.lines)}</td><td>${num(b.level)}</td><td>${esc(dayLabel(b.date))}</td></tr>`).join('')
+    || '<tr><td class="muted">No finished rounds yet</td><td></td><td></td><td></td><td></td></tr>';
+
   const sinceLabel = new Date(state.since).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' });
   const asOf = new Date().toISOString().slice(11, 16);
 
@@ -299,12 +378,28 @@ ${summaryRows}
 <tr><th>Day (UTC)</th><th>Visitors</th><th>Page views</th><th>Game opened</th><th>Friend joined</th><th>Rounds</th><th>Mobile</th><th>Top source</th></tr>
 ${dailyRows}
 </table></div>
+<h2>Players and play time (counting since 15 Dec 2026)</h2>
+<div class="scroll"><table>
+<tr><th></th><th>Different players</th><th>Came back another day</th><th>Hours played</th><th>Rounds finished</th><th>Average round</th></tr>
+<tr><td>All time</td><td>${num(players.allTime)}</td><td>${num(players.returning)}</td><td>${hours(tracked.playMs)}</td><td>${num(tracked.roundsFinished)}</td><td>${avgMin.toFixed(1)} min</td></tr>
+<tr><td>Last 7 days</td><td>${num(players.last7Days)}</td><td></td><td>${hours(sumDays(days, daysBack(7)).playMs)}</td><td>${num(sumDays(days, daysBack(7)).roundsFinished)}</td><td></td></tr>
+</table></div>
+<h2>Best scores by mode</h2>
+<div class="scroll"><table>
+<tr><th>Mode</th><th>Score</th><th>Lines</th><th>Level</th><th>Day</th></tr>
+${bestRows}
+</table></div>
+<div class="cols">
+<section><h2>Game opened, by source (30 days)</h2><table>${listRows(month.gameSources)}</table></section>
+<section><h2>Friend joined, by source (30 days)</h2><table>${listRows(month.joinSources)}</table></section>
+</div>
 <div class="cols">
 <section><h2>Where visits came from (30 days)</h2><table>${listRows(month.sources)}</table></section>
 <section><h2>Pages (30 days)</h2><table>${listRows(month.pages)}</table></section>
 </div>
 <h2>What the columns mean</h2>
 <p class="muted">Visitors: different people per day; the multi-day rows add the days up. Page views: pages that actually ran in a browser. Game opened: the game connected to the server. Friend joined: a second player came into a room, so two people played together. Rounds: games started with two players, restarts included.</p>
+<p class="muted">Different players: browsers that played at least one round, each counted once however often it comes back (a new phone or cleared browser counts again). Hours played: from round start to its end or to the last move, whichever is sooner; rounds over 2 hours are cut to 2. Best scores are the server's own count, but in four modes the players' browsers place the pieces, so a cheater could inflate one. "invite link" = arrived through a friend's room link.</p>
 <p class="muted">Bot check, last 30 days: the server sent ${num(month.requests)} pages, but only ${num(month.pageViews)} ran in a real browser. The rest were crawlers, scanners and link checkers (${num(month.bots)} named themselves as bots).</p>
 <p class="muted">Opening this page marks this browser as yours, so your own visits stop counting. Raw numbers: add &amp;format=json to this page's address.</p>
 </main></body></html>`;
