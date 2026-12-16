@@ -1154,10 +1154,15 @@ function showPlayMode(mode) {
   document.body.classList.toggle('local-mode', local);
   document.body.classList.toggle('bot-mode', mode === 'bot');
   const controls = document.getElementById('onlineControls'), note = document.getElementById('localNote'), botNote = document.getElementById('botNote');
-  // Online: the three ways to play. Keyboard or bot game: one line of its own.
-  if (controls) controls.hidden = !!mode;
-  if (note) note.hidden = !local;
-  if (botNote) botNote.hidden = mode !== 'bot';
+  // The bar keeps the same three sections in every state; only the third one
+  // changes, to say what is going on and offer the way back.
+  if (controls) controls.hidden = false;
+  if (note) note.hidden = true;
+  if (botNote) botNote.hidden = true;
+  const cap = document.getElementById('localCap'), way = document.getElementById('localWay');
+  if (cap) cap.textContent = mode === 'bot' ? 'Playing with a bot' : local ? 'Two players on this keyboard' : 'Play together on one computer';
+  if (localBtn) { localBtn.textContent = mode ? (mode === 'bot' ? 'STOP' : 'BACK TO ONLINE') : 'PLAY ON THIS KEYBOARD'; localBtn.hidden = isTouchDevice && mode !== 'bot'; }
+  if (way) way.hidden = isTouchDevice && mode !== 'bot'; // phones have no keyboard for two, but need a way to stop the bot
 }
 
 const botBtn = document.getElementById('botBtn');
@@ -1174,7 +1179,8 @@ function updateBotButton() {
 
 // Phones have no keyboard for two, so that way to play isn't offered there.
 if (isTouchDevice) { document.body.classList.add('touch'); document.getElementById('localWay').hidden = true; if (localBtn) localBtn.hidden = true; }
-localBtn?.addEventListener('click', () => { if (!localGame) enterLocal(); localBtn.blur(); });
+// The third section's button: start keyboard co-op, or end the keyboard / bot game.
+localBtn?.addEventListener('click', () => { if (localGame) leaveLocal(); else enterLocal(); localBtn.blur(); });
 onlineBtn?.addEventListener('click', () => { if (localGame) leaveLocal(); onlineBtn.blur(); });
 
 let renderScheduled = false;

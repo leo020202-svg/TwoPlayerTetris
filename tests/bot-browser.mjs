@@ -16,7 +16,7 @@ function drive(screen, steps) {
 }
 const res = (d, label) => d.log.find((x) => x.look === label || x.eval === label)?.result;
 const minCol = (cells) => (cells.length ? Math.min(...cells.map((a) => a[0])) : null);
-const INFO = `JSON.stringify({ btn: !document.getElementById('botBtn').hidden, p2: document.querySelector('#p2Panel .player-name').textContent, p1: document.querySelector('#p1Panel .player-name').textContent, note: !document.getElementById('botNote').hidden, invite: !document.getElementById('botInvite').closest('[hidden]') && document.getElementById('botCode').textContent.length === 4, msg: document.getElementById('roomMsg').textContent })`;
+const INFO = `JSON.stringify({ btn: !document.getElementById('botBtn').hidden, p2: document.querySelector('#p2Panel .player-name').textContent, p1: document.querySelector('#p1Panel .player-name').textContent, note: !document.getElementById('botNote').hidden, invite: !document.getElementById('onlineControls').hidden && document.getElementById('localBtn').textContent === 'STOP', msg: document.getElementById('roomMsg').textContent })`;
 
 // ---- laptop ----
 {
@@ -33,11 +33,11 @@ const INFO = `JSON.stringify({ btn: !document.getElementById('botBtn').hidden, p
   ok(w && minCol(w.p1Falling) === minCol(a.p1Falling) + 1, 'laptop: W A S D move your piece too');
   ok(later && later.lockedCount >= 8, 'laptop: the bot places its own pieces', `locked cells after 6 s: ${later?.lockedCount}`);
   const i1 = JSON.parse(d.log.find((x) => (x.eval || '').includes('x: 1'))?.result || '{}');
-  ok(i1.p2 === 'Bot' && i1.p1 === 'You' && i1.note && i1.invite && !i1.btn, 'laptop: panels say You and Bot, the invite stays visible, the button is gone', JSON.stringify(i1));
+  ok(i1.p2 === 'Bot' && i1.p1 === 'You' && i1.invite && !i1.btn, 'laptop: panels say You and Bot, the invite stays visible, the button is gone', JSON.stringify(i1));
   const r0 = res(d, 'relay'), r1 = res(d, 'relay later');
   ok(r0 && r1 && /PLAYER 1'S TURN/.test(r0.banner) && r1.lockedCount >= 8, 'laptop: Relay takes turns with the bot', `${r0?.banner} / locked ${r1?.lockedCount}`);
   const f = res(d, 'friend'), i2 = JSON.parse(d.log.find((x) => (x.eval || '').includes('y: 1'))?.result || '{}');
-  ok(f && /Playing/.test(f.status) && !i2.note && /friend joined/i.test(i2.msg), 'laptop: a friend who joins takes over from the bot', f?.status);
+  ok(f && /Playing/.test(f.status) && /friend joined/i.test(i2.msg), 'laptop: a friend who joins takes over from the bot', f?.status);
   ok(d.pageErrors.length === 0 && d.serverErrors.length === 0, 'laptop: no errors', d.pageErrors[0] || d.serverErrors[0] || '');
 }
 

@@ -119,7 +119,7 @@ ok(med(lat[0]) < 60 && med(lat[1]) < 60, 'key press to screen', `P1 median ${med
 // (typed with their characters, the way a real keyboard sends them)
 const typed = async (code, text) => { await call('Input.dispatchKeyEvent', { type: 'keyDown', code, key: text === ' ' ? ' ' : 'Enter', text, unmodifiedText: text, windowsVirtualKeyCode: VK[code], nativeVirtualKeyCode: VK[code] }, sid); await sleep(40); await key(code, 'keyUp'); };
 const codeBefore = await text('roomCode');
-await ev(`document.getElementById('onlineBtn').focus()`);
+await ev(`document.getElementById('localBtn').focus()`);
 const f0 = (await look()).locked;
 await typed('Space', ' '); await sleep(150); await typed('Enter', String.fromCharCode(13)); await sleep(250);
 const f1 = (await look()).locked;
@@ -224,7 +224,7 @@ const rowsOf = (v) => JSON.stringify([...v.p[0], ...v.p[1]].map((c) => c[1]).sor
 ok(rowsOf(h0) === rowsOf(h1) && (rowsOf(h2) !== rowsOf(h1) || h2.locked !== h1.locked), 'a hidden tab pauses the local game; it carries on when the tab is back');
 
 // ---- back to online ----
-await ev(`document.getElementById('onlineBtn').focus(); document.getElementById('onlineBtn').click()`); await sleep(400);
+await ev(`document.getElementById('localBtn').focus(); document.getElementById('localBtn').click()`); await sleep(400);
 await typed('Enter', String.fromCharCode(13)); await sleep(300);
 ok(!(await isLocal()), 'Enter after BACK TO ONLINE does not jump back into local co-op');
 ok(/Share code/.test(await text('statusLine')) && !(await isLocal()), 'BACK TO ONLINE returns to the waiting room', await text('statusLine'));
@@ -269,7 +269,7 @@ const card = await ev(`new Promise((resolve) => {
 ok(card.length > 20000, 'SHARE RESULT makes a picture after a local game', `${Math.round(card.length / 1024)} KB`);
 if (process.env.SHOT && card) fs.writeFileSync(process.env.SHOT.replace('.png', '-card.png'), Buffer.from(card.split(',')[1], 'base64'));
 friend.close();
-await click('onlineBtn'); await sleep(300);
+await click('localBtn'); await sleep(300);
 
 // ---- stats ----
 await sleep(300);
