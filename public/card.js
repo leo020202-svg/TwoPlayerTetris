@@ -15,8 +15,7 @@ const W = 1080, H = 1350, TALL_H = 1920, PAD = 64;
 const COLS = 10, ROWS = 20;
 const BG = '#0b1020', WELL = '#060a16', GRID = '#1a2444', FRAME = '#2b3a68', LABEL = '#9aa5c8', WHITE = '#ffffff';
 const SITE = 'twoplayertetris.com';
-const HEAD = 'CO-OP · TWO PLAYERS, ONE BOARD';
-const FACTS = 'Free in the browser · no sign-up';
+const FACTS = 'Co-op for two · free in the browser · no sign-up';
 const CAP = 0.726; // height of a digit as a share of the font size
 
 const font = (weight, px) => `${weight} ${px}px ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
@@ -115,54 +114,57 @@ function drawCard(g, d) {
   const t = team(d);
   const cx = W / 2, maxW = W - 2 * PAD;
 
-  // what it is, read first
-  g.fillStyle = WHITE;
-  spacedCentered(g, HEAD, cx, 108, 800, 34, 3, maxW);
-
-  // the team score and its label
+  // top: only the team score, big
   g.textAlign = 'center'; g.fillStyle = WHITE;
   const scoreText = num(d.score);
-  const s = fitText(g, scoreText, 900, 128, 820, 72);
-  const scoreBase = 148 + Math.round(s * CAP);
+  const s = fitText(g, scoreText, 900, 156, 860, 80);
+  const scoreBase = 72 + Math.round(s * CAP);
   g.fillText(scoreText, cx, scoreBase);
   g.fillStyle = LABEL;
-  spacedCentered(g, `TEAM SCORE · ${String(d.modeLabel || d.mode).toUpperCase()} MODE`, cx, scoreBase + 50, 800, 28, 2, maxW);
+  spacedCentered(g, 'TEAM SCORE', cx, scoreBase + 46, 800, 26, 3, maxW);
 
-  // lines, time, 4-line clears: numbers white, words grey
-  const parts = [[num(d.lines), WHITE], [d.lines === 1 ? ' line' : ' lines', LABEL]];
-  if (d.timeMs > 0) parts.push(['  ·  ', LABEL], [fmtTime(d.timeMs), WHITE]);
-  if (d.quads > 0) parts.push(['  ·  ', LABEL], [num(d.quads), WHITE], [d.quads === 1 ? ' four-line clear' : ' four-line clears', LABEL]);
-  let y = scoreBase + 104;
-  mixedCentered(g, parts, cx, y, 700, 40, maxW);
-
-  // how it compares with other teams, only when that's known and flattering
+  // the brag, only when it is one: a small outlined tag under the score
   const rank = rankText(d);
+  let below = scoreBase + 46;
   if (rank) {
-    y += 52;
-    g.textAlign = 'center'; g.fillStyle = WHITE;
-    fitText(g, rank, 700, 34, maxW, 20);
-    g.fillText(rank, cx, y);
+    const tag = rank.replace(/ teams$/, '').toUpperCase(); // "TOP 38% OF SHARED"
+    g.font = font(800, 24);
+    const tw = [...tag].reduce((a, ch) => a + g.measureText(ch).width + 2, -2) + 36;
+    const ty = below + 22;
+    g.strokeStyle = LABEL; g.lineWidth = 2;
+    g.beginPath(); g.roundRect(cx - tw / 2, ty, tw, 42, 21); g.stroke();
+    g.fillStyle = WHITE;
+    spacedCentered(g, tag, cx, ty + 29, 800, 24, 2, maxW);
+    below = ty + 42;
   }
 
-  // footer, pinned to the bottom with the same margin as the top
-  const factBase = H - 84, urlBase = factBase - 58;
+  // bottom: where to play
+  const smallBase = H - 66, urlBase = smallBase - 52;
   g.textAlign = 'center';
   g.fillStyle = WHITE; g.font = font(800, 48);
   g.fillText(SITE, cx, urlBase);
-  g.fillStyle = LABEL; fitText(g, FACTS, 600, 36, maxW, 20);
-  g.fillText(FACTS, cx, factBase);
+  g.fillStyle = LABEL; fitText(g, FACTS, 600, 30, maxW, 20);
+  g.fillText(FACTS, cx, smallBase);
 
-  // the board fills what is left
-  const boardTop = y + 40, boardBottom = urlBase - Math.round(48 * CAP) - 40;
-  const cell = Math.max(28, Math.min(42, Math.floor((boardBottom - boardTop) / ROWS)));
+  // under the board: lines and time, quiet
+  const statsBase = urlBase - Math.round(48 * CAP) - 44;
+  const parts = [[num(d.lines), WHITE], [d.lines === 1 ? ' line' : ' lines', LABEL]];
+  if (d.timeMs > 0) parts.push(['   ', LABEL], [fmtTime(d.timeMs), WHITE]);
+  if (d.quads > 0) parts.push(['   ', LABEL], [num(d.quads), WHITE], [' × 4-line clear', LABEL]);
+  parts.push(['   ', LABEL], [String(d.modeLabel || d.mode), LABEL]);
+
+  // the board is the picture: as big as the space allows
+  const boardTop = Math.max(below + 34, 290), boardBottom = statsBase - Math.round(34 * CAP) - 30;
+  const cell = Math.max(28, Math.min(44, Math.floor((boardBottom - boardTop) / ROWS)));
   const bw = COLS * cell, bh = ROWS * cell, bx = Math.round(cx - bw / 2), by = boardTop + Math.floor((boardBottom - boardTop - bh) / 2);
   drawBoard(g, d, bx, by, cell);
+  mixedCentered(g, parts, cx, by + bh + 30 + Math.round(34 * CAP), 700, 34, maxW);
 
   // one player on each side, both set at the same size so neither looks bigger
-  const gap = 32, colW = bx - gap - PAD, mid = by + bh / 2;
+  const gap = 30, colW = bx - gap - PAD + 24, mid = by + bh / 2;
   const namePx = Math.min(fitText(g, t.p1.label, 800, 40, colW, 18), fitText(g, t.p2.label, 800, 40, colW, 18));
   const values = t.duo ? ['moved', 'rotated'] : [num(t.p1.score), num(t.p2.score)];
-  const valPx = Math.min(...values.map((v) => fitText(g, v, 900, t.duo ? 60 : 96, colW, 30)));
+  const valPx = Math.min(...values.map((v) => fitText(g, v, 900, t.duo ? 60 : 104, colW, 30)));
   const blockH = Math.round(namePx * CAP) + 22 + Math.round(valPx * CAP);
   const nameBase = Math.round(mid - blockH / 2 + namePx * CAP);
   const valBase = nameBase + 22 + Math.round(valPx * CAP);
