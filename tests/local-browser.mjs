@@ -259,7 +259,7 @@ ok(v.p[0].length + v.p[1].length >= 4, 'local pieces are on screen again');
 for (let i = 0; i < 40 && !/Game over/.test(await text('statusLine')); i++) { await tap('Space', 20); await tap('Enter', 20); await sleep(30); }
 const card = await ev(`new Promise((resolve) => {
   const orig = HTMLCanvasElement.prototype.toBlob;
-  HTMLCanvasElement.prototype.toBlob = function (cb, t) { if (this.width === 1200) resolve(this.toDataURL('image/png')); return orig.call(this, cb, t); };
+  HTMLCanvasElement.prototype.toBlob = function (cb, t) { if (this.width === 1080 || this.width === 1200) resolve(this.toDataURL('image/png')); return orig.call(this, cb, t); };
   HTMLAnchorElement.prototype.click = function () {};
   navigator.share = undefined; navigator.canShare = undefined;
   const b = document.getElementById('shareResult'); b.hidden = false; b.click();

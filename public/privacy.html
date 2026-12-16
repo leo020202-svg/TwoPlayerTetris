@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Privacy Policy — Two Player Tetris</title>
-  <meta name="description" content="What data Two Player Tetris handles: no accounts, cookies, ads or analytics. Your name and scores stay on your device." />
+  <meta name="description" content="What data Two Player Tetris handles: no accounts, cookies, ads or analytics. Your scores stay on your device; your name is shown only to your teammate." />
   <link rel="canonical" href="https://twoplayertetris.com/privacy" />
   <meta name="theme-color" content="#05080f" />
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
@@ -21,7 +21,7 @@
     <main class="doc">
       <article class="about">
         <h1>Privacy policy</h1>
-        <p><em>Last updated: 15 December 2026</em></p>
+        <p><em>Last updated: 16 December 2026</em></p>
         <p>
           Two Player Tetris is designed to collect as little as possible. There are no accounts, no
           cookies, no advertising and no third-party analytics or tracking scripts.
@@ -30,15 +30,19 @@
         <h2>Stored only on your device</h2>
         <p>
           Your player name, chosen piece color, personal high score and leaderboard are saved in your
-          browser's local storage. They are never sent to our server. Clearing your browser data — or the
-          CLEAR button on the leaderboard — removes them. The game also keeps a random player number there,
+          browser's local storage. Clearing your browser data — or the CLEAR button on the leaderboard —
+          removes them. Your score and leaderboard never leave your device; your name only goes as far as
+          your teammate, as explained below. The game also keeps a random player number there,
           explained under Visitor counts below.
         </p>
 
         <h2>Sent to the game server while you play</h2>
         <p>
           To run a two-player game, your browser sends the server your room code, the mode you pick, your
-          piece color and your in-game moves. This is used only to run the game and is not kept once the
+          piece color, your player name if you typed one, and your in-game moves. The server passes your
+          name to the other player in your room, so it appears in their game and on the result picture
+          they can share; it is not logged or kept after the room closes. Leave the name box empty to
+          play as "Player 1" or "Player 2". The rest is used only to run the game and is not kept once the
           room closes. So that a dropped connection can pick the game up again, the page also sends a
           random number that exists only for that browser tab; it is forgotten when you close the tab.
         </p>
@@ -66,7 +70,7 @@
           player number in your browser's local storage. The server stores only a scrambled form of it,
           with the first and last day it played a round. It is not linked to your IP address, your name or
           anything else, and clearing your browser data gives you a new one. The server also adds up how
-          long rounds last and keeps the best score in each mode, without any name attached.
+          long rounds last, keeps the best score in each mode, and keeps the team scores of recent finished games so it can tell a team how its score compares with others ("Top 20% of Shared teams"). None of these has a name attached.
         </p>
 
         <h2>Server logs</h2>

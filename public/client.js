@@ -6,6 +6,7 @@ import {
   tryRotate as sharedTryRotate,
   hardDropPos,
 } from './shared.js';
+import { drawResultCard, resultText } from './card.js';
 
 const BLOCK = 30;
 const SPLIT_DIVIDER_COL = 5;
@@ -140,9 +141,15 @@ const colorUi = [0, 1].map((slot) => ({ dot: document.getElementById(`p${slot + 
 
 if (nameInput) nameInput.value = playerName;
 nameInput?.addEventListener('keydown', (e) => { if (e.key === 'Enter') nameInput.blur(); });
+// The name goes to the other player in the room (it's shown in their game and on
+// the result picture). The server passes it on and doesn't keep it.
+let nameTimer = null;
+function sendName() { send({ type: 'setName', name: (playerName || '').trim().slice(0, 20) }); }
 nameInput?.addEventListener('input', () => {
   playerName = nameInput.value.slice(0, 20);
   localStorage.setItem('tetrisPlayerName', playerName);
+  clearTimeout(nameTimer);
+  nameTimer = setTimeout(sendName, 400);
 });
 clearLeaderboardBtn?.addEventListener('click', () => {
   if (!confirm('Clear all saved leaderboard scores? This cannot be undone.')) return;
@@ -378,6 +385,7 @@ function onServerMessage(e) {
     lastSentSeq = 0;
     duoPending = [];
     if (chosenColor) send({ type: 'setColor', color: chosenColor });
+    if ((playerName || '').trim()) sendName();
     if (!wasOffline) setRoomMsg('');
     if (!inviteHandled) {
       inviteHandled = true;
@@ -881,6 +889,7 @@ function stopAllRepeats() { for (const k of Object.keys(keyTimers)) stopRepeat(k
 document.addEventListener('keydown', (e) => {
   const tag = document.activeElement?.tagName;
   if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+  if (state?.gameOver && (e.key === 's' || e.key === 'S') && canShareResult()) { e.preventDefault(); shareResult(); return; }
   if (localGame) { localKeyDown(e); return; }
   if (state?.gameOver && (e.key === 'Enter' || e.key === 'r' || e.key === 'R')) {
     send({ type: 'restart' }); return;
@@ -976,6 +985,8 @@ const LOCAL_KEYS = {
 
 function localKeyDown(e) {
   if (state?.gameOver) {
+    // S shares the result, as in the online game (the game-over screen says so).
+    if (e.code === 'KeyS' && !e.repeat && canShareResult()) { e.preventDefault(); shareResult(); return; }
     if (e.code === 'KeyR' || e.code === 'Enter' || e.code === 'NumpadEnter') {
       e.preventDefault();
       // Enter is also player 2's drop key: a press left over from playing must not restart.
@@ -1183,7 +1194,8 @@ function render() {
     overlayOn(ctx, c, 'PAUSED', 'Your friend lost connection. Waiting for them…');
   }
   else if (state.gameOver) {
-    overlayOn(ctx, c, 'GAME OVER', isTouchDevice ? 'Tap to restart' : 'Press R or Enter to restart');
+    overlayOn(ctx, c, 'GAME OVER', isTouchDevice ? 'Tap to restart'
+      : canShareResult() ? 'R to restart  ·  S to share the result' : 'Press R or Enter to restart');
   }
   else if (!state.running && friendAway) {
     overlayOn(ctx, c, 'ALMOST THERE', 'Waiting for your friend to reconnect…');
@@ -1429,6 +1441,10 @@ function updateHUD() {
   document.getElementById('lines').textContent = state?.lines ?? 0;
   document.getElementById('level').textContent = state?.level ?? 1;
   document.getElementById('highScore').textContent = highScore;
+  for (const slot of [0, 1]) {
+    const el = document.querySelector(`#p${slot + 1}Panel .player-name`);
+    if (el) el.textContent = playerLabel(slot);
+  }
   document.getElementById('p1Score').textContent = state?.players?.[0]?.score ?? 0;
   document.getElementById('p2Score').textContent = state?.players?.[state?.mode === 'duo' ? 0 : 1]?.score ?? 0;
 
@@ -1465,73 +1481,58 @@ function setRoomMsg(text, kind) {
 // ---- result card: a picture of the finished round to post or send ----
 const shareResultBtn = document.getElementById('shareResult');
 
+function canShareResult() {
+  return !!(state?.gameOver && state.score > 0 && state.mode !== 'architect');
+}
+
 function updateShareButton() {
   if (!shareResultBtn) return;
-  shareResultBtn.hidden = !(state?.gameOver && state.score > 0 && state.mode !== 'architect');
+  shareResultBtn.hidden = !canShareResult();
 }
 
-function fmtTime(ms) {
-  const s = Math.max(0, Math.round(ms / 1000));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+// Everything the card needs about the round that just ended. Players are in
+// board order (Player 1 first). A name is only known for this browser's own
+// player (names never leave the device), so the other one is "Player N".
+// A player's name if they gave one: from the server for online games (each
+// browser sends its own), and this browser's own name as a fallback.
+function playerName_(slot) {
+  if (state?.local) return null;
+  const p = state?.players?.find((q) => q.slot === slot);
+  const own = slot === mySlot ? (playerName || '').trim().slice(0, 20) : '';
+  return p?.name || own || null;
 }
+function playerLabel(slot) { return playerName_(slot) || `Player ${slot + 1}`; }
 
-function drawResultCard() {
-  const W = 1200, H = 630;
-  const c = document.createElement('canvas');
-  c.width = W; c.height = H;
-  const g = c.getContext('2d');
-  const font = (w, px) => `${w} ${px}px ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif`;
-  g.fillStyle = '#0b1020';
-  g.fillRect(0, 0, W, H);
-
-  // The final board on the right.
-  const board = state.board || [];
-  const cell = 26, bw = COLS * cell, bh = ROWS * cell, bx = W - bw - 70, by = (H - bh) / 2;
-  g.fillStyle = '#060a16';
-  g.fillRect(bx - 6, by - 6, bw + 12, bh + 12);
-  g.strokeStyle = '#26335a'; g.lineWidth = 2;
-  g.strokeRect(bx - 6, by - 6, bw + 12, bh + 12);
-  for (let r = 0; r < ROWS; r++) for (let x = 0; x < COLS; x++) {
-    const v = board[r]?.[x];
-    if (v) drawBlock(g, bx + x * cell, by + r * cell, cell, lockedCellColor(v), 'rgba(0,0,0,0.35)');
-  }
-
-  // Text on the left.
-  const lx = 70;
-  g.textAlign = 'left';
-  g.fillStyle = '#7f8bb0'; g.font = font(800, 26);
-  g.fillText('TWO PLAYER TETRIS', lx, 92);
-  g.fillStyle = '#4ccfff'; g.font = font(800, 30);
-  g.fillText(`${(MODE_LABELS[state.mode] || state.mode).toUpperCase()} MODE`, lx, 142);
-  g.fillStyle = '#ffffff'; g.font = font(900, 120);
-  g.fillText(String(state.score), lx, 280);
-  g.fillStyle = '#7f8bb0'; g.font = font(700, 24);
-  g.fillText('TEAM SCORE', lx, 318);
-  const stats = [['LINES', state.lines || 0], ['LEVEL', state.level || 1]];
-  if (roundStartAt && gameOverAt > roundStartAt) stats.push(['TIME', fmtTime(gameOverAt - roundStartAt)]);
-  stats.forEach(([label, val], i) => {
-    const x = lx + i * 160;
-    g.fillStyle = '#ffffff'; g.font = font(800, 48); g.fillText(String(val), x, 410);
-    g.fillStyle = '#7f8bb0'; g.font = font(700, 20); g.fillText(label, x, 440);
+function resultData() {
+  const players = [0, 1].map((slot) => {
+    const p = state.players?.find((q) => q.slot === slot) || {};
+    return { name: playerName_(slot), color: playerColor(slot), score: p.score || 0 };
   });
-  const name = (playerName || '').trim();
-  g.fillStyle = '#cfd4e6'; g.font = font(600, 26);
-  g.fillText(name ? `${name.slice(0, 20)} + a friend` : 'Played with a friend', lx, 505);
-  g.fillStyle = '#4ccfff'; g.font = font(800, 28);
-  g.fillText('Beat it: twoplayertetris.com', lx, 560);
-  return c;
+  return {
+    board: state.board || [],
+    cellColor: lockedCellColor,
+    mode: state.mode,
+    modeLabel: MODE_LABELS[state.mode] || state.mode,
+    score: state.score,
+    lines: state.lines || 0,
+    level: state.level || 1,
+    quads: state.quads || 0,
+    rank: typeof state.result?.rank === 'number' ? state.result.rank : null,
+    timeMs: roundStartAt && gameOverAt > roundStartAt ? gameOverAt - roundStartAt : 0,
+    players,
+  };
 }
 
 async function shareResult() {
   if (!state?.gameOver) return;
-  const c = drawResultCard();
+  const d = resultData();
+  const c = drawResultCard(d, { tall: isTouchDevice }); // phones: 9:16, fills a Story
   const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
-  const url = `${location.origin}/?utm_source=result_card`;
-  const text = `We scored ${state.score} in ${MODE_LABELS[state.mode] || state.mode} mode on Two Player Tetris. Can you beat it?`;
+  const text = resultText(d, `${location.origin}/r`);
   const file = blob ? new File([blob], 'two-player-tetris-result.png', { type: 'image/png' }) : null;
   try {
     if (file && navigator.canShare?.({ files: [file] })) {
-      await navigator.share({ files: [file], text: `${text} ${url}` });
+      await navigator.share({ files: [file], text });
       return;
     }
   } catch (err) {
@@ -1545,7 +1546,7 @@ async function shareResult() {
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   }
-  try { await navigator.clipboard.writeText(`${text} ${url}`); setStatus('Picture saved, and the text with the link is copied. Paste it with the picture.'); }
+  try { await navigator.clipboard.writeText(text); setStatus('Picture saved, and the text with the link is copied. Paste it with the picture.'); }
   catch { setStatus('Picture saved. Add the link twoplayertetris.com when you post it.'); }
 }
 

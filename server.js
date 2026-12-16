@@ -361,6 +361,14 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  // Short link on shared result cards, so the post doesn't show a tracking tag.
+  if (pathname === '/r') {
+    res.writeHead(302, { ...SECURITY_HEADERS, Location: '/?utm_source=result_card', 'Cache-Control': 'no-store' });
+    res.end();
+    logLine(`http 302 ${req.method} ${pathname} ip=${ip}`);
+    return;
+  }
+
   if (pathname === '/stats') {
     // Without the key this is an ordinary 404. Only the path is logged, never the key.
     const status = stats.keyOk(searchParams.get('key')) ? sendStats(req, res, searchParams) : sendNotFound(req, res);
@@ -404,6 +412,17 @@ function silhouetteProgress(room) {
 
 const rooms = new Map();
 let nextPlayerId = 1;
+
+// A player's name as their partner will see it: plain text, one line, at most
+// 20 characters. Names are passed to the partner and never stored or logged.
+function cleanName(raw) {
+  if (typeof raw !== 'string') return null;
+  const name = raw.normalize('NFC')
+    .replace(/\s+/g, ' ')
+    .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, '')
+    .trim();
+  return name ? [...name].slice(0, 20).join('') : null;
+}
 
 // Reconnecting. Each browser tab sends a random "seat" token. When its
 // connection drops (phone switched apps, wifi blip, page reload) the player's
@@ -570,9 +589,14 @@ function endGameIfNeeded(room) {
 function finishRound(room) {
   if (!room.roundOpen) return;
   room.roundOpen = false;
+  // Rank a finished game against other teams before it is added to the list.
+  if (room.gameOver && room.mode !== 'architect') {
+    const r = stats.rank(room.mode, room.score);
+    room.result = r ? { rank: r.share, rounds: r.rounds } : null;
+  }
   if (room.roundInternal) return;
   const end = Math.min(Date.now(), (room.lastInputAt || room.roundStart) + 30_000);
-  stats.roundFinished({ mode: room.mode, score: room.score, lines: room.lines, level: room.level, ms: end - room.roundStart });
+  stats.roundFinished({ mode: room.mode, score: room.score, lines: room.lines, level: room.level, ms: end - room.roundStart, gameOver: !!room.gameOver });
 }
 
 function architectReset(room) {
@@ -659,6 +683,7 @@ function lockPiece(room, playerId) {
       r++;
     }
   }
+  if (cleared === 4) room.quads = (room.quads || 0) + 1;
   if (cleared) {
     const pts = [0, 100, 300, 500, 800][cleared] * room.level;
     p.score += pts;
@@ -843,6 +868,7 @@ function broadcast(room) {
         away: !!pl?.away,
         lastSeq: pl?.lastSeq ?? 0,
         color: pl?.color ?? null,
+        name: pl?.name ?? null,
       };
     }),
     running: room.running,
@@ -850,7 +876,10 @@ function broadcast(room) {
     gameOver: room.gameOver,
     score: room.score,
     lines: room.lines,
+    quads: room.quads || 0,
     level: room.level,
+    // after a game over: how the team score compares with other teams in this mode
+    result: room.gameOver ? room.result || null : null,
     playerCount: room.order.length,
     clearAnim: room.clearAnim,
     tickMs: tickSpeedMs(room),
@@ -890,6 +919,8 @@ function startGame(room) {
   room.gameOver = false;
   room.score = 0;
   room.lines = 0;
+  room.quads = 0;
+  room.result = null;
   room.level = 1;
   room.clearAnim = 0;
   room.board = emptyBoard();
@@ -1166,6 +1197,16 @@ wss.on('connection', (ws, req) => {
 
     if (msg.type === 'setMode') {
       setRoomMode(currentRoom, msg.mode);
+      return;
+    }
+
+    if (msg.type === 'setName') {
+      const p = currentRoom.players[playerId];
+      const name = cleanName(msg.name);
+      if (p && p.name !== name) {
+        p.name = name; // not logged: names stay between the two players
+        broadcast(currentRoom);
+      }
       return;
     }
 

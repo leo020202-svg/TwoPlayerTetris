@@ -425,6 +425,10 @@ html, body {
   font-size: 16px;
   font-weight: 800;
   letter-spacing: 0.01em;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .player-panel.p1 .player-name { color: #4ccfff; }
