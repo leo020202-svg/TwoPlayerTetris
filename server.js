@@ -56,12 +56,14 @@ const MIME = {
 };
 const COMPRESSIBLE = new Set(['.html', '.js', '.css', '.ico', '.svg', '.xml', '.txt']);
 
-// If the game is ever listed on a portal that iframes it (itch.io, CrazyGames...),
-// add that origin to frame-ancestors.
+// Game portals that show the game in a frame. itch.io puts the uploaded page on
+// *.itch.zone inside the game page on *.itch.io, and frame-ancestors checks both.
+// No X-Frame-Options: it has no allow-list, and frame-ancestors replaces it.
+// The stats report keeps its own frame-ancestors 'none'.
+const FRAME_ANCESTORS = ["'self'", 'https://itch.io', 'https://*.itch.io', 'https://*.itch.zone'];
 const SECURITY_HEADERS = {
   'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
   'X-Content-Type-Options': 'nosniff',
-  'X-Frame-Options': 'SAMEORIGIN',
   'Referrer-Policy': 'strict-origin-when-cross-origin',
   'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=()',
   'Content-Security-Policy': [
@@ -73,7 +75,7 @@ const SECURITY_HEADERS = {
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",
-    "frame-ancestors 'self'",
+    `frame-ancestors ${FRAME_ANCESTORS.join(' ')}`,
   ].join('; '),
 };
 

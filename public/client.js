@@ -733,14 +733,30 @@ copyBtn.addEventListener('click', async () => {
       if (err?.name === 'AbortError') return;
     }
   }
-  try {
-    await navigator.clipboard.writeText(link);
+  if (await copyText(link)) {
     setRoomMsg('Invite link copied: send it to your friend', 'info');
     setTimeout(() => setRoomMsg(''), 2500);
-  } catch {
+  } else {
     setRoomMsg(`Copy failed. Send your friend: ${link}`, 'error');
   }
 });
+
+// Copy text to the clipboard. Inside a game portal's frame (itch.io) the
+// Clipboard API is blocked, so fall back to the old select-and-copy way.
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch {}
+  const area = document.createElement('textarea');
+  area.value = text;
+  area.setAttribute('readonly', '');
+  area.style.position = 'fixed';
+  area.style.opacity = '0';
+  document.body.appendChild(area);
+  area.select();
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch {}
+  area.remove();
+  return ok;
+}
 
 joinForm.addEventListener('submit', (e) => {
   e.preventDefault();
@@ -1672,8 +1688,8 @@ async function shareResult() {
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   }
-  try { await navigator.clipboard.writeText(text); setStatus('Picture saved, and the text with the link is copied. Paste it with the picture.'); }
-  catch { setStatus('Picture saved. Add the link twoplayertetris.com when you post it.'); }
+  if (await copyText(text)) setStatus('Picture saved, and the text with the link is copied. Paste it with the picture.');
+  else setStatus('Picture saved. Add the link twoplayertetris.com when you post it.');
 }
 
 shareResultBtn?.addEventListener('click', shareResult);
