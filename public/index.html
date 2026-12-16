@@ -79,33 +79,31 @@
     </header>
 
     <div class="room-bar">
-      <div class="room-code-group">
-        <span class="room-label" id="roomCodeLabel">YOUR CODE</span>
-        <span class="room-code" id="roomCode" aria-labelledby="roomCodeLabel" aria-live="polite">----</span>
-        <button type="button" id="copyCode" class="btn ghost" aria-label="Invite a friend: copy a link to your room">INVITE</button>
+      <div class="play-switch" id="playSwitch" role="group" aria-label="Where you play">
+        <button type="button" id="onlineBtn" class="seg active" aria-pressed="true">Online</button>
+        <button type="button" id="localBtn" class="seg" aria-pressed="false" title="Two players on one keyboard, no second device needed">Same keyboard</button>
       </div>
-      <form class="room-join" id="joinForm" autocomplete="off">
-        <label for="joinInput" class="visually-hidden">Friend's room code</label>
-        <input
-          id="joinInput"
-          name="code"
-          maxlength="4"
-          placeholder="ENTER CODE"
-          inputmode="latin"
-          spellcheck="false"
-          autocapitalize="characters" />
-        <button type="submit" class="btn primary">JOIN</button>
-      </form>
-      <button type="button" id="newRoomBtn" class="btn ghost">NEW ROOM</button>
-      <button type="button" id="localBtn" class="btn ghost" aria-pressed="false" title="Two players on one keyboard, no second device needed">SAME KEYBOARD</button>
-      <div class="name-group">
-        <label for="nameInput" class="room-label">NAME</label>
-        <input id="nameInput" name="name" maxlength="20" placeholder="Anonymous" autocomplete="nickname" />
+      <div class="online-controls" id="onlineControls">
+        <div class="room-code-group">
+          <button type="button" id="copyCode" class="btn primary" aria-label="Invite a friend: copy a link to your room">INVITE A FRIEND</button>
+          <span class="room-label" id="roomCodeLabel">ROOM</span>
+          <span class="room-code" id="roomCode" aria-labelledby="roomCodeLabel" aria-live="polite">----</span>
+          <button type="button" id="newRoomBtn" class="link-btn" title="Leave this room and get a fresh code">new code</button>
+        </div>
+        <form class="room-join" id="joinForm" autocomplete="off">
+          <label for="joinInput" class="room-label">HAVE A CODE?</label>
+          <input
+            id="joinInput"
+            name="code"
+            maxlength="4"
+            placeholder="CODE"
+            inputmode="latin"
+            spellcheck="false"
+            autocapitalize="characters" />
+          <button type="submit" class="btn">JOIN</button>
+        </form>
       </div>
-      <div class="color-group" role="group" aria-labelledby="colorLabel">
-        <span class="room-label" id="colorLabel">COLOR</span>
-        <div class="color-swatches" id="colorSwatches"></div>
-      </div>
+      <p class="local-note" id="localNote" hidden>Two players on this keyboard. <span class="p1tag">P1</span> W A S D and Space. <span class="p2tag">P2</span> arrow keys and Enter.</p>
       <div class="room-msg" id="roomMsg" role="status"></div>
     </div>
 
@@ -145,10 +143,12 @@
     <div class="gameArea">
       <aside class="player-panel p1" id="p1Panel" aria-label="Player 1">
         <div class="player-header">
+          <button type="button" class="color-dot" id="p1Color" aria-label="Change Player 1's colour" aria-expanded="false" title="Change colour"></button>
           <div class="player-name">Player 1</div>
           <span class="score" id="p1Score">0</span>
           <span class="you-badge" id="p1You" hidden>YOU</span>
         </div>
+        <div class="color-swatches" id="p1Palette" role="group" aria-label="Player 1 colour" hidden></div>
         <div class="section">
           <div class="section-label">HOLD</div>
           <canvas class="mini" id="p1Hold" width="112" height="80" role="img" aria-label="Player 1 held piece"></canvas>
@@ -179,10 +179,12 @@
 
       <aside class="player-panel p2" id="p2Panel" aria-label="Player 2">
         <div class="player-header">
+          <button type="button" class="color-dot" id="p2Color" aria-label="Change Player 2's colour" aria-expanded="false" title="Change colour"></button>
           <div class="player-name">Player 2</div>
           <span class="score" id="p2Score">0</span>
           <span class="you-badge" id="p2You" hidden>YOU</span>
         </div>
+        <div class="color-swatches" id="p2Palette" role="group" aria-label="Player 2 colour" hidden></div>
         <div class="section">
           <div class="section-label">HOLD</div>
           <canvas class="mini" id="p2Hold" width="112" height="80" role="img" aria-label="Player 2 held piece"></canvas>
@@ -229,6 +231,8 @@
       <div class="leaderboard-head">
         <h2>Leaderboard</h2>
         <span class="leaderboard-sub" id="leaderboardSub">Saved locally on this device</span>
+        <label class="name-group" for="nameInput"><span class="room-label">YOUR NAME</span>
+          <input id="nameInput" name="name" maxlength="20" placeholder="Anonymous" autocomplete="nickname" /></label>
         <button type="button" id="clearLeaderboard" class="btn ghost">CLEAR</button>
       </div>
       <table class="leaderboard">

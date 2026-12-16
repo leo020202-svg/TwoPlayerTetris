@@ -35,10 +35,18 @@ const COLOR_NAMES = {
 
 const isTouchDevice = matchMedia('(pointer: coarse)').matches;
 
+// Each screen picks both colours for itself, in the two player boxes: its own
+// player's (also sent to the friend, who sees it unless they picked another)
+// and the other player's.
+const sameColor = (a, b) => String(a || '').toLowerCase() === String(b || '').toLowerCase();
+function mySlotForColors() { return state?.local ? 0 : (mySlot === 1 ? 1 : 0); }
 function playerColor(slot) {
-  const stored = state?.players?.[slot]?.color;
-  if (stored) return stored;
-  return DEFAULT_PLAYER_COLORS[slot] || '#fff';
+  const mineSlot = mySlotForColors();
+  const mine = chosenColor || (state?.local ? null : state?.players?.[mineSlot]?.color) || DEFAULT_PLAYER_COLORS[mineSlot];
+  if (slot === mineSlot) return mine;
+  const theirs = partnerColor || (state?.local ? null : state?.players?.[slot]?.color) || DEFAULT_PLAYER_COLORS[slot] || '#fff';
+  // Two players in one colour can't be told apart: fall back to a default that differs.
+  return sameColor(theirs, mine) ? DEFAULT_PLAYER_COLORS.find((c) => !sameColor(c, mine)) : theirs;
 }
 
 const SHAPES_PREVIEW = {
@@ -118,14 +126,17 @@ const modeBannerEl = document.getElementById('modeBanner');
 const controlsDefaultEl = document.getElementById('controlsDefault');
 const controlsLocalEl = document.getElementById('controlsLocal');
 const localBtn = document.getElementById('localBtn');
+const onlineBtn = document.getElementById('onlineBtn');
 const controlsDuoEl = document.getElementById('controlsDuo');
 const modeBlurbEl = document.getElementById('modeBlurb');
 const gameAreaEl = document.querySelector('.gameArea');
 const nameInput = document.getElementById('nameInput');
 const leaderboardBody = document.getElementById('leaderboardBody');
 const clearLeaderboardBtn = document.getElementById('clearLeaderboard');
-const colorSwatchesEl = document.getElementById('colorSwatches');
-let chosenColor = localStorage.getItem('tetrisPlayerColor') || null;
+let chosenColor = localStorage.getItem('tetrisPlayerColor') || null;   // my pieces
+let partnerColor = localStorage.getItem('tetrisPartnerColor') || null; // how I see the other player's
+// The colour dot in each player box opens that player's palette.
+const colorUi = [0, 1].map((slot) => ({ dot: document.getElementById(`p${slot + 1}Color`), palette: document.getElementById(`p${slot + 1}Palette`), name: document.querySelector(`#p${slot + 1}Panel .player-name`) }));
 
 if (nameInput) nameInput.value = playerName;
 nameInput?.addEventListener('keydown', (e) => { if (e.key === 'Enter') nameInput.blur(); });
@@ -145,32 +156,62 @@ renderLeaderboard();
 buildColorSwatches();
 
 function buildColorSwatches() {
-  if (!colorSwatchesEl) return;
-  colorSwatchesEl.innerHTML = '';
-  for (const c of COLOR_PRESETS) {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'color-swatch';
-    btn.style.background = c;
-    btn.dataset.color = c;
-    btn.title = COLOR_NAMES[c] || c;
-    btn.setAttribute('aria-label', `${COLOR_NAMES[c] || c} pieces`);
-    btn.setAttribute('aria-pressed', String(c === chosenColor));
-    if (c === chosenColor) btn.classList.add('selected');
-    btn.addEventListener('click', () => pickColor(c));
-    colorSwatchesEl.appendChild(btn);
-  }
+  colorUi.forEach(({ dot, palette }, slot) => {
+    if (!dot || !palette) return;
+    for (const c of COLOR_PRESETS) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'color-swatch';
+      btn.style.background = c;
+      btn.dataset.color = c;
+      btn.title = COLOR_NAMES[c] || c;
+      btn.setAttribute('aria-label', `${COLOR_NAMES[c] || c} pieces`);
+      btn.addEventListener('click', () => { pickColor(slot, c); togglePalette(slot, false); });
+      palette.appendChild(btn);
+    }
+    dot.addEventListener('click', () => togglePalette(slot, palette.hidden));
+  });
+  updateColorUi();
 }
 
-function pickColor(c) {
-  chosenColor = c;
-  if (localGame) { localGame.setColor(0, c); localGame.setColor(1, localPartnerColor(c)); }
-  localStorage.setItem('tetrisPlayerColor', c);
-  for (const el of colorSwatchesEl.querySelectorAll('.color-swatch')) {
-    el.classList.toggle('selected', el.dataset.color === c);
-    el.setAttribute('aria-pressed', String(el.dataset.color === c));
+function togglePalette(slot, open) {
+  colorUi.forEach(({ dot, palette }, i) => {
+    if (!dot || !palette) return;
+    const show = i === slot && open;
+    palette.hidden = !show;
+    dot.setAttribute('aria-expanded', String(show));
+  });
+  colorUi[slot]?.dot?.blur(); // so Space / Enter go to the game, not the dot
+}
+
+// Dots, names and the ticked swatch follow the colours in use. A colour the
+// other player has is not offered.
+function updateColorUi() {
+  colorUi.forEach(({ dot, palette, name }, slot) => {
+    if (!dot || !palette) return;
+    const own = playerColor(slot), other = playerColor(1 - slot);
+    dot.style.background = own;
+    if (name) name.style.color = own;
+    for (const el of palette.querySelectorAll('.color-swatch')) {
+      el.classList.toggle('selected', sameColor(el.dataset.color, own));
+      el.setAttribute('aria-pressed', String(sameColor(el.dataset.color, own)));
+      el.disabled = sameColor(el.dataset.color, other);
+    }
+  });
+}
+
+function pickColor(slot, c) {
+  if (slot === mySlotForColors()) {
+    chosenColor = c;
+    localStorage.setItem('tetrisPlayerColor', c);
+    send({ type: 'setColor', color: c });
+  } else {
+    partnerColor = c;
+    localStorage.setItem('tetrisPartnerColor', c);
   }
-  send({ type: 'setColor', color: c });
+  updateColorUi();
+  scheduleRender();
+  updateHUD();
 }
 
 // A random ID kept in this browser so the site's own stats can tell a returning
@@ -957,15 +998,7 @@ function startLocalRound(mode) {
   if (!localGame) return;
   reportLocalRound('end');
   localGame.start(mode);
-  const mine = chosenColor || DEFAULT_PLAYER_COLORS[0];
-  localGame.setColor(0, mine);
-  localGame.setColor(1, localPartnerColor(mine));
   reportLocalRound('start');
-}
-
-// Player 2 gets the usual second colour, or the first one if player 1 picked that.
-function localPartnerColor(mine) {
-  return DEFAULT_PLAYER_COLORS[1].toLowerCase() === String(mine).toLowerCase() ? DEFAULT_PLAYER_COLORS[0] : DEFAULT_PLAYER_COLORS[1];
 }
 
 let localLeftCode = null; // the online room left behind when local co-op started with a friend in it
@@ -979,8 +1012,7 @@ function enterLocal() {
   } else localLeftCode = null;
   stopAllRepeats();
   localGame = createLocalGame({ onChange: applyState });
-  document.body.classList.add('local-mode');
-  if (localBtn) { localBtn.textContent = 'BACK TO ONLINE'; localBtn.setAttribute('aria-pressed', 'true'); }
+  showPlayMode(true);
   document.getElementById('p1You').hidden = true;
   document.getElementById('p2You').hidden = true;
   setRoomMsg('');
@@ -994,15 +1026,14 @@ function leaveLocal(message = '') {
   stopAllRepeats();
   localGame.stop();
   localGame = null;
-  document.body.classList.remove('local-mode');
-  if (localBtn) { localBtn.textContent = 'SAME KEYBOARD'; localBtn.setAttribute('aria-pressed', 'false'); }
+  showPlayMode(false);
   document.getElementById('p1You').hidden = mySlot !== 0;
   document.getElementById('p2You').hidden = mySlot !== 1;
   // Carry on from where the online room is: a game over there from earlier is
   // not a new one (it would be saved to the leaderboard a second time).
   lastWasGameOver = !!serverState?.gameOver;
   lastWasRunning = false;
-  localBtn?.blur(); // or Enter would press the button again and jump back into local co-op
+  localBtn?.blur(); onlineBtn?.blur(); // or Enter would press a button and jump between the two
   if (serverState) applyState(serverState);
   else { state = null; ctx1.fillStyle = '#05080f'; ctx1.fillRect(0, 0, canvas1.width, canvas1.height); }
   setRoomMsg(message, 'info');
@@ -1015,9 +1046,24 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) { stopAllRepeats(); localGame.pause(); } else localGame.resume();
 });
 
-if (localBtn) {
-  if (isTouchDevice) localBtn.hidden = true; // phones have no keyboard for two
-  localBtn.addEventListener('click', () => { if (localGame) leaveLocal(); else enterLocal(); });
+// The switch in the room bar: online needs the invite and join controls, the
+// keyboard game doesn't, so each side only shows what it uses.
+function showPlayMode(local) {
+  document.body.classList.toggle('local-mode', local);
+  for (const [btn, on] of [[onlineBtn, !local], [localBtn, local]]) {
+    btn?.classList.toggle('active', on);
+    btn?.setAttribute('aria-pressed', String(on));
+  }
+  const controls = document.getElementById('onlineControls'), note = document.getElementById('localNote');
+  if (controls) controls.hidden = local;
+  if (note) note.hidden = !local;
+}
+
+if (localBtn && onlineBtn) {
+  // Phones have no keyboard for two: there is only online, so no switch.
+  if (isTouchDevice) { document.getElementById('playSwitch').hidden = true; localBtn.hidden = true; }
+  localBtn.addEventListener('click', () => { if (!localGame) enterLocal(); localBtn.blur(); });
+  onlineBtn.addEventListener('click', () => { if (localGame) leaveLocal(); onlineBtn.blur(); });
 }
 
 let renderScheduled = false;
@@ -1137,7 +1183,7 @@ function render() {
     overlayOn(ctx, c, 'ALMOST THERE', 'Waiting for your friend to reconnect…');
   }
   else if (!state.running && state.playerCount < 2) {
-    overlayOn(ctx, c, `Share code: ${myCode}`, 'Waiting for player 2…');
+    overlayOn(ctx, c, 'Waiting for player 2', isTouchDevice ? 'Tap INVITE A FRIEND to send your link' : 'Invite a friend, or play on the same keyboard');
   }
 
   if (state.mode === 'architect' && state.running && state.silhouette) {
@@ -1368,6 +1414,7 @@ function overlayOn(g, c, title, subtitle) {
 
 function updateHUD() {
   updateShareButton();
+  updateColorUi();
   document.getElementById('teamScore').textContent = state?.score ?? 0;
   document.getElementById('lines').textContent = state?.lines ?? 0;
   document.getElementById('level').textContent = state?.level ?? 1;
