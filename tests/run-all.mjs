@@ -26,12 +26,17 @@ function online(name, env, secs) {
   const t0 = Date.now();
   const r = run('real.mjs', env, [String(secs)]);
   let d; try { d = JSON.parse(r.stdout); } catch { rows.push({ name, ok: false, detail: 'no result (crashed or timed out)', notes: [(r.stderr || '').slice(-300)], secs: Math.round((Date.now() - t0) / 1000) }); return; }
-  const notes = []; let bad = false, drops = 0, wrong = 0, duoWrong = 0, duoDrops = 0, worstKey = 0, minFps = 99;
+  const notes = []; let bad = false, drops = 0, wrong = 0, duoWrong = 0, duoDrops = 0, worstKey = 0, minFps = 99, probes = 0, unanswered = 0;
   for (const room of d.results) for (const [mode, v] of Object.entries(room.modes)) {
     const lowPing = /^(0|30|60|150) ms$/.test(room.ping);
     if (mode === 'duo') { duoDrops += v.drops.landedAsDrawn + v.drops.landedElsewhere; duoWrong += v.drops.landedElsewhere; }
     else { drops += v.drops.landedAsDrawn + v.drops.landedElsewhere; wrong += v.drops.landedElsewhere; if (lowPing && v.drops.landedElsewhere) { bad = true; notes.push(`${room.ping} ${mode}: ${v.drops.landedElsewhere} pieces landed elsewhere than drawn`); } }
     if (v.keyToScreenMs) worstKey = Math.max(worstKey, v.keyToScreenMs.median);
+    // A tap the piece did not answer within 150 ms (against a wall, or waiting for the next piece) is
+    // normal now and then; if most taps go unanswered, the page has stopped showing keys at once.
+    const answered = v.keyToScreenMs?.samples || 0, silent = v.keyNoResponse || 0;
+    probes += answered + silent; unanswered += silent;
+    if (answered + silent >= 8 && answered / (answered + silent) < 0.3) { bad = true; notes.push(`${room.ping} ${mode}: only ${answered} of ${answered + silent} timed key presses moved the piece within 150 ms`); }
     minFps = Math.min(minFps, v.fps);
     if (v.drops.neverConfirmed) { bad = true; notes.push(`${room.ping} ${mode}: ${v.drops.neverConfirmed} drops never confirmed`); }
   }
@@ -42,7 +47,7 @@ function online(name, env, secs) {
   if (worstKey > 60) { bad = true; notes.push(`slowest median key-to-screen ${worstKey} ms (limit 60)`); }
   if (minFps < 50) { bad = true; notes.push(`lowest frame rate ${minFps} (limit 50)`); }
   if (drops && wrong / drops > 0.05) { bad = true; notes.push(`more than 5% of drops landed elsewhere outside Duo`); }
-  rows.push({ name, ok: !bad, detail: `${d.results.length} rooms; outside Duo ${wrong} of ${drops} drops landed elsewhere, Duo ${duoWrong} of ${duoDrops}; slowest median key-to-screen ${worstKey} ms; lowest ${minFps} fps`, notes, secs: Math.round((Date.now() - t0) / 1000) });
+  rows.push({ name, ok: !bad, detail: `${d.results.length} rooms; outside Duo ${wrong} of ${drops} drops landed elsewhere, Duo ${duoWrong} of ${duoDrops}; slowest median key-to-screen ${worstKey} ms (${probes - unanswered} of ${probes} timed presses answered within 150 ms); lowest ${minFps} fps`, notes, secs: Math.round((Date.now() - t0) / 1000) });
 }
 
 passFail('Local co-op rules (node)', 'local.test.mjs');

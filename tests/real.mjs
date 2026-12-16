@@ -127,7 +127,7 @@ async function launchBrowser() {
 // player's own piece is the only thing drawn with a white outline.
 const METER = `(() => {
   const c = document.getElementById('board'), g = c.getContext('2d');
-  const M = window.__m = { frames: 0, armed: 0, lat: [], last: null, jumps: 0, start: performance.now() };
+  const M = window.__m = { frames: 0, armed: 0, lat: [], miss: 0, last: null, jumps: 0, start: performance.now() };
   M.mine = () => {
     const d = g.getImageData(0, 0, 300, 600).data, cells = [];
     for (let r = 0; r < 20; r++) for (let x = 0; x < 10; x++) { const i = ((r * 30 + 1) * 300 + x * 30 + 1) * 4; if (d[i] > 235 && d[i + 1] > 235 && d[i + 2] > 235) cells.push([x, r]); }
@@ -145,7 +145,7 @@ const METER = `(() => {
       }
       M.last = { x, y };
     }
-    if (M.armed === 2 && performance.now() - M.keyAt > (M.maxWait || 400)) M.armed = 0;
+    if (M.armed === 2 && performance.now() - M.keyAt > (M.maxWait || 150)) { M.armed = 0; M.miss++; }
     requestAnimationFrame(tick);
   };
   requestAnimationFrame(tick);
@@ -219,8 +219,16 @@ class Page {
     if (st.mode === 'duo' && this.slot !== 0) return;          // only player 1 moves sideways in Duo
     if (st.mode === 'relay' && st.activeSlot !== this.slot) return;
     await sleep(120);
-    await this.eval(`__m.maxWait = ${300 + this.ping}; __m.armed = 1`);
-    await this.tap(rnd(2) ? 'ArrowLeft' : 'ArrowRight');
+    // The page answers its own keys at once in every mode, so a piece that has not moved within
+    // 150 ms was not moved by this key (it was against a wall, or the page was waiting for the
+    // next piece). Those taps are counted as "no response", not timed against some later move.
+    await this.eval(`__m.maxWait = 150; __m.armed = 1`);
+    // Tap towards the side with more room, so a wall (or the Split divider) doesn't swallow the key.
+    const cells = await this.eval('__m.mine()');
+    const [lo, hi] = st.mode === 'split' ? (this.slot === 0 ? [0, 4] : [5, 9]) : [0, 9];
+    const xs = cells.map((a) => a[0]);
+    const roomLeft = xs.length ? Math.min(...xs) - lo : 1, roomRight = xs.length ? hi - Math.max(...xs) : 1;
+    await this.tap(roomLeft > roomRight ? 'ArrowLeft' : roomRight > roomLeft ? 'ArrowRight' : (rnd(2) ? 'ArrowLeft' : 'ArrowRight'));
     await sleep(350 + this.ping);
     if (process.env.DEBUG_PROBE) console.error(this.name, await this.eval('JSON.stringify([__m.armed, __m.lat, __m.last, __m.mine().length])'), this.state?.mode, this.state?.running);
   }
@@ -282,8 +290,8 @@ async function runRoom([hostPing, guestPing], idx) {
     await host.eval(`document.getElementById('${MODE_BTN[mode]}').click()`);
     await sleep(600 + hostPing + guestPing);
     if (host.state?.mode !== mode) problem('mode did not switch', `${label} ${mode}`);
-    await host.eval('__m.lat.length = 0; __m.jumps = 0; __m.frames = 0; __m.start = performance.now()');
-    await guest.eval('__m.lat.length = 0; __m.jumps = 0; __m.frames = 0; __m.start = performance.now()');
+    await host.eval('__m.lat.length = 0; __m.miss = 0; __m.jumps = 0; __m.frames = 0; __m.start = performance.now()');
+    await guest.eval('__m.lat.length = 0; __m.miss = 0; __m.jumps = 0; __m.frames = 0; __m.start = performance.now()');
     const until = Date.now() + SECONDS_PER_MODE * 1000;
     const watch = setInterval(() => {
       for (const p of [host, guest]) if (p.state?.running && !p.state.paused && !p.cut && Date.now() - p.lastMove > 15000) { problem('game stopped moving for 15 s', `${p.name} ${mode} ping ${p.ping}`); p.lastMove = Date.now(); }
@@ -303,12 +311,13 @@ async function runRoom([hostPing, guestPing], idx) {
     })() : null;
     await Promise.all([host.play(until), guest.play(until), cutter]);
     clearInterval(watch);
-    const read = async (p) => p.eval(`({ lat: __m.lat, jumps: __m.jumps, fps: Math.round(__m.frames / ((performance.now() - __m.start) / 1000)), status: document.getElementById('statusLine').textContent, vis: document.visibilityState + '/' + document.hasFocus() })`);
+    const read = async (p) => p.eval(`({ lat: __m.lat, miss: __m.miss, jumps: __m.jumps, fps: Math.round(__m.frames / ((performance.now() - __m.start) / 1000)), status: document.getElementById('statusLine').textContent, vis: document.visibilityState + '/' + document.hasFocus() })`);
     const [h, g] = [await read(host), await read(guest)];
     const lat = [...h.lat, ...g.lat].sort((a, b) => a - b);
     const hs = host.stat(mode), gs = guest.stat(mode);
     out.modes[mode] = {
       keyToScreenMs: lat.length ? { samples: lat.length, median: lat[Math.floor(lat.length / 2)], worst: lat.at(-1) } : null,
+      keyNoResponse: h.miss + g.miss,
       drops: { landedAsDrawn: hs.dropsOk + gs.dropsOk, landedElsewhere: hs.dropsWrong + gs.dropsWrong, notComparable: hs.dropsSkipped + gs.dropsSkipped, neverConfirmed: hs.dropsUnconfirmed + gs.dropsUnconfirmed },
       sidewaysJumps: h.jumps + g.jumps, fps: Math.min(h.fps, g.fps), fpsEach: [h.fps, g.fps], vis: [h.vis, g.vis], latEach: [h.lat, g.lat],
       ...(reconnect != null ? { reconnectSeconds: reconnect } : {}),
