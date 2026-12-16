@@ -687,7 +687,7 @@ joinForm.addEventListener('submit', (e) => {
   joinInput.blur();
 });
 
-newRoomBtn.addEventListener('click', () => {
+newRoomBtn?.addEventListener('click', () => {
   send({ type: 'newRoom' });
   setRoomMsg('New room created', 'info');
   setTimeout(() => setRoomMsg(''), 1500);
@@ -1046,32 +1046,19 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) { stopAllRepeats(); localGame.pause(); } else localGame.resume();
 });
 
-// The switch in the room bar: online needs the invite and join controls, the
-// keyboard game doesn't, so each side only shows what it uses.
+// The room bar shows the three ways to play while online; a local game only
+// needs its keys and the way back.
 function showPlayMode(local) {
   document.body.classList.toggle('local-mode', local);
-  for (const [btn, on] of [[onlineBtn, !local], [localBtn, local]]) {
-    btn?.classList.toggle('active', on);
-    btn?.setAttribute('aria-pressed', String(on));
-  }
   const controls = document.getElementById('onlineControls'), note = document.getElementById('localNote');
   if (controls) controls.hidden = local;
   if (note) note.hidden = !local;
 }
 
-// Room bar layout while it is being chosen: ?bar=a | b | c (b unless asked).
-document.body.classList.add(`bar-${(new URLSearchParams(location.search).get('bar') || 'b').replace(/[^abc]/g, '') || 'b'}`);
-document.getElementById('haveCodeLink')?.addEventListener('click', () => { document.body.classList.add('join-open'); joinInput.focus(); });
-document.getElementById('localLink')?.addEventListener('click', (e) => { if (!localGame) enterLocal(); e.currentTarget.blur(); });
-document.getElementById('onlineLink')?.addEventListener('click', (e) => { if (localGame) leaveLocal(); e.currentTarget.blur(); });
-if (isTouchDevice) { document.body.classList.add('touch'); const l = document.getElementById('localLink'); if (l) l.hidden = true; }
-
-if (localBtn && onlineBtn) {
-  // Phones have no keyboard for two: there is only online, so no switch.
-  if (isTouchDevice) { document.getElementById('playSwitch').hidden = true; localBtn.hidden = true; }
-  localBtn.addEventListener('click', () => { if (!localGame) enterLocal(); localBtn.blur(); });
-  onlineBtn.addEventListener('click', () => { if (localGame) leaveLocal(); onlineBtn.blur(); });
-}
+// Phones have no keyboard for two, so that way to play isn't offered there.
+if (isTouchDevice) { document.body.classList.add('touch'); document.getElementById('localWay').hidden = true; if (localBtn) localBtn.hidden = true; }
+localBtn?.addEventListener('click', () => { if (!localGame) enterLocal(); localBtn.blur(); });
+onlineBtn?.addEventListener('click', () => { if (localGame) leaveLocal(); onlineBtn.blur(); });
 
 let renderScheduled = false;
 function scheduleRender() {

@@ -23,81 +23,37 @@ html, body {
   flex-wrap: wrap;
   align-items: center;
   gap: 10px;
-  padding: 10px 14px;
+  padding: 14px 14px;
   background: #0e1628;
   border: 1px solid #1b2747;
   border-radius: 10px;
 }
 
-.room-code-group { display: flex; align-items: center; gap: 10px; }
-
-/* Where you play: online (the default) or two people on this keyboard. */
-.play-switch { display: flex; border: 1px solid #26335a; border-radius: 6px; overflow: hidden; }
-.play-switch[hidden] { display: none; }
-.seg {
-  padding: 8px 12px;
-  font-size: 12px;
-  letter-spacing: 0.06em;
-  font-weight: 800;
-  cursor: pointer;
-  border: 0;
-  background: transparent;
-  color: #7a88b5;
-}
-.seg + .seg { border-left: 1px solid #26335a; }
-.seg:hover { color: #cfe5ff; }
-.seg.active { background: #1a2747; color: #fff; }
-
-.online-controls { display: flex; flex: 1; flex-wrap: wrap; align-items: center; gap: 10px; }
-.online-controls[hidden] { display: none; }
-.local-note { margin: 0; flex: 1; font-size: 13px; color: #cfd4e6; }
+/* Three ways to play, side by side: invite, join with a code, or share this keyboard. */
+.ways { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); flex: 1; }
+.ways[hidden] { display: none; }
+.way { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 2px 16px; }
+.way + .way { border-left: 1px solid #1b2747; }
+.way[hidden] { display: none; }
+.way-row { display: flex; align-items: center; justify-content: center; gap: 10px; }
+.cap { font-size: 12px; color: #7a88b5; text-align: center; }
+.touch .ways { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.local-note { margin: 0; flex: 1; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 22px; font-size: 14px; color: #cfd4e6; }
+.local-note .who { color: #7a88b5; }
+.local-note kbd { margin: 0 1px; }
 .local-note[hidden] { display: none; }
 .link-btn {
   padding: 4px 2px;
   border: 0;
   background: none;
-  color: #7a88b5;
-  font-size: 12px;
+  color: #cfd4e6;
+  font-size: 13px;
   text-decoration: underline;
   cursor: pointer;
 }
-.link-btn:hover { color: #cfe5ff; }
+.link-btn:hover { color: #fff; }
+.link-btn[hidden] { display: none; }
 
-/* --- Room bar variants, picked with ?bar=a|b|c while the layout is being chosen (b is the default) --- */
-.cap, .room-or, .bar-links { display: none; }
-.room-or { font-size: 13px; color: #7a88b5; }
-.cap { font-size: 12px; color: #7a88b5; }
-
-/* a: switch on the left, labelled groups */
-.bar-a #onlineLink { display: none; }
-
-/* b: one button, one sentence, two text links */
-.bar-b .play-switch, .bar-b .room-code-group .room-label, .bar-b #newRoomBtn, .bar-b .room-join .room-label { display: none; }
-.bar-b .room-or { display: inline; }
-.bar-b .bar-links { display: flex; gap: 18px; margin-left: auto; }
-.bar-b .room-join { display: none; margin-left: auto; }
-.bar-b.join-open .room-join { display: flex; }
-.bar-b.join-open #haveCodeLink { display: none; }
-.bar-b.join-open .bar-links { margin-left: 0; }
-.bar-b .link-btn { font-size: 13px; color: #cfd4e6; }
-.bar-b .link-btn:hover { color: #fff; }
-.bar-b .room-code { font-size: 20px; }
-
-/* c: three ways to play, side by side, each with a caption */
-.bar-c .play-switch, .bar-c .room-label, .bar-c #newRoomBtn, .bar-c #haveCodeLink { display: none; }
-.bar-c .cap { display: block; flex-basis: 100%; }
-.bar-c .online-controls { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; align-items: start; }
-.bar-c .room-code-group, .bar-c .room-join, .bar-c .bar-links { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 0; padding: 2px 16px; }
-.bar-c .room-join, .bar-c .bar-links { border-left: 1px solid #1b2747; }
-.bar-c .room-code-group { padding-left: 0; }
-.bar-c #localLink { padding: 8px 12px; border: 1px solid #26335a; border-radius: 6px; background: #141d36; color: #cfe5ff; font-size: 12px; letter-spacing: 0.1em; font-weight: 800; text-decoration: none; text-transform: uppercase; }
-.bar-c #localLink:hover { background: #1a2747; }
-.bar-c .room-code { font-size: 20px; }
-@media (max-width: 760px) {
-  .bar-c .online-controls { grid-template-columns: 1fr; gap: 12px; }
-  .bar-c .room-join, .bar-c .bar-links { border-left: 0; padding-left: 0; }
-  .bar-b .bar-links { margin-left: 0; flex-basis: 100%; }
-}
 
 .room-label {
   font-size: 10px;
@@ -108,7 +64,7 @@ html, body {
 
 .room-code {
   font-family: ui-monospace, "SFMono-Regular", Consolas, monospace;
-  font-size: 24px;
+  font-size: 20px;
   font-weight: 800;
   color: #ffd93d;
   letter-spacing: 0.14em;
@@ -120,9 +76,7 @@ html, body {
   text-align: center;
 }
 
-.room-join { display: flex; align-items: center; gap: 8px; margin-left: auto; }
-
-.room-join input {
+.way input {
   width: 86px; /* four letters; the label beside it says what it is for */
   flex-shrink: 0;
   text-align: center;
@@ -138,7 +92,7 @@ html, body {
   outline: none;
 }
 
-.room-join input:focus {
+.way input:focus {
   border-color: #4ccfff;
   box-shadow: 0 0 0 2px rgba(76,207,255,0.18);
 }
@@ -172,6 +126,10 @@ html, body {
 .btn[hidden] { display: none; }
 /* Local co-op: only the modes that work on one keyboard are offered. */
 .local-mode #modeGarbage, .local-mode #modeRelay, .local-mode #modeDuo, .local-mode #modeArchitect { display: none; }
+/* ...and the two that are left stay button-sized instead of stretching across the bar. */
+.local-mode .mode-bar { justify-content: center; }
+.local-mode .mode-toggle { flex: 0 1 auto; }
+.local-mode .mode-btn { flex: 0 0 170px; }
 
 .room-msg {
   flex-basis: 100%;
@@ -798,7 +756,6 @@ kbd {
   .player-panel { max-width: 420px; margin: 0 auto; width: 100%; }
   .next-queue { flex-direction: row; }
   .bottom { grid-template-columns: 1fr; }
-  .room-join { margin-left: 0; }
   .mode-toggle { flex-wrap: wrap; }
   /* Board first on narrow screens, with the touch pad right under it */
   #board, #board2 { order: -2; }
@@ -808,9 +765,10 @@ kbd {
 }
 
 @media (max-width: 600px) {
-  /* Phones: the invite button is the one big thing in the room bar. */
-  .room-code-group { flex-basis: 100%; flex-wrap: wrap; }
-  #copyCode { flex-basis: 100%; }
+  /* Phones: the ways to play stack, each centred. */
+  .ways, .touch .ways { grid-template-columns: 1fr; gap: 14px; }
+  .way { padding: 0; }
+  .way + .way { border-left: 0; }
   .page { padding: 12px 12px 32px; gap: 12px; }
   .gameArea > * { min-width: 0; }
   .next-queue { gap: 6px; }
@@ -833,7 +791,7 @@ kbd {
 
 @media (pointer: coarse) {
   .btn, .mode-btn { min-height: 44px; }
-  .room-join input, .name-group input { min-height: 44px; }
+  .way input, .name-group input { min-height: 44px; }
   .color-swatches { gap: 8px; }
   .color-swatch { width: 32px; height: 32px; }
   .color-dot { width: 28px; height: 28px; }
@@ -841,5 +799,4 @@ kbd {
   /* Leave room for the score row, mode banner and touch pad on one screen */
   #board { width: auto !important; height: clamp(300px, calc(100svh - 300px), 600px) !important; }
 }
-.link-btn[hidden] { display: none; }
-.touch.bar-c .bar-links { display: none; }
+.room-msg:empty { display: none; }
