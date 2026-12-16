@@ -48,7 +48,8 @@ const INFO = `JSON.stringify({ btn: !document.getElementById('botBtn').hidden, p
   const s = res(d, 'start'), m = res(d, 'moved'), dr = res(d, 'dropped'), later = res(d, 'later');
   ok(s && s.p1Falling.length >= 3 && !s.pageWiderThanScreen, 'phone: the button starts a bot game', s?.status);
   ok(m && minCol(m.p1Falling) === minCol(s.p1Falling) - 2, 'phone: the on-screen buttons move your piece');
-  ok(dr && dr.lockedCount >= 4 && later.lockedCount > dr.lockedCount, 'phone: drop lands your piece and the bot keeps playing', `${dr?.lockedCount} -> ${later?.lockedCount}`);
+  // more blocks on the board, or a row already cleared (the two first pieces each can fill the bottom row)
+  ok(dr && dr.lockedCount >= 4 && (later.lockedCount > dr.lockedCount || Number(later.lines) > Number(dr.lines)), 'phone: drop lands your piece and the bot keeps playing', `${dr?.lockedCount} -> ${later?.lockedCount}, lines ${dr?.lines} -> ${later?.lines}`);
   ok(d.pageErrors.length === 0, 'phone: no errors', d.pageErrors[0] || '');
 }
 try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {}
