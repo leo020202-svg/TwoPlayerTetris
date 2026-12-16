@@ -1182,8 +1182,17 @@ wss.on('connection', (ws, req) => {
     let msg;
     try { msg = JSON.parse(data); } catch { return; }
     // Ping for the page's own round-trip measurement; answered before anything else.
-    if (msg.type === 'rtt') { if (typeof msg.t === 'number' && ws.readyState === 1) ws.send(JSON.stringify({ type: 'rtt', t: msg.t })); return; }
-    if (msg.type === 'health') { if (!ws.internal) stats.health(msg, ws.isPhone); return; }
+    // Each is limited per connection, so a hand-made script can't flood the totals.
+    if (msg.type === 'rtt') {
+      const now = Date.now();
+      if (typeof msg.t === 'number' && ws.readyState === 1 && now - (ws.lastRtt || 0) >= 5_000) { ws.lastRtt = now; ws.send(JSON.stringify({ type: 'rtt', t: msg.t })); }
+      return;
+    }
+    if (msg.type === 'health') {
+      const now = Date.now();
+      if (!ws.internal && now - (ws.lastHealth || 0) >= 30_000) { ws.lastHealth = now; stats.health(msg, ws.isPhone); }
+      return;
+    }
     const currentRoom = rooms.get(ws.roomCode);
     if (!currentRoom) return;
     if (currentRoom.running && (msg.type === 'piece' || GAME_ACTIONS.has(msg.type))) currentRoom.lastInputAt = Date.now();

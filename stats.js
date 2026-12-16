@@ -450,7 +450,7 @@ function renderHtml(state) {
   const healthRows = ['phone', 'computer'].map((kind) => {
     const h = hw[kind] || emptyHealth();
     const slow = (h.pingBuckets['200-400'] || 0) + (h.pingBuckets['400+'] || 0);
-    return `<tr${h.reports ? '' : ' class="zero"'}><td>${kind === 'phone' ? 'Phones, 7 days' : 'Computers, 7 days'}</td><td>${num(h.reports)}</td><td>${num(h.moves)}</td><td>${num(h.errors)}</td><td>${num(h.corrections)}${per1k(h.corrections, h.moves)}</td><td>${num(h.reconnects)}</td><td>${num(h.longTasks)}</td><td>${pingMid(h)}</td><td>${h.pings ? `${Math.round((100 * slow) / h.pings)}%` : ''}</td></tr>`;
+    return `<tr${h.reports ? '' : ' class="zero"'}><td>${kind === 'phone' ? 'Phones, 7 days' : 'Computers, 7 days'}</td><td>${num(h.reports)}</td><td>${num(h.moves)}</td><td>${num(h.errors)}</td><td>${num(h.corrections)}${per1k(h.corrections, h.moves)}</td><td>${num(h.reconnects)}</td><td>${num(h.longTasks)}</td><td>${esc(pingMid(h))}</td><td>${h.pings ? `${Math.round((100 * slow) / h.pings)}%` : ''}</td></tr>`;
   }).join('');
   const errs = {};
   for (const h of Object.values(hw)) for (const [m, n] of Object.entries(h.errorMsgs || {})) errs[m] = (errs[m] || 0) + n;

@@ -229,15 +229,18 @@ try {
   new PerformanceObserver((list) => { for (const t of list.getEntries()) if (t.duration >= 200) health.longTasks++; })
     .observe({ type: 'longtask', buffered: false });
 } catch {}
+let lastHealthSent = 0;
 function sendHealth() {
   if (!ws || ws.readyState !== 1) return;
+  if (Date.now() - lastHealthSent < 31_000) return; // keep counting; it goes with the next one
+  lastHealthSent = Date.now();
   const h = health;
   if (!h.errors && !h.corrections && !h.moves && !h.reconnects && !h.longTasks && !h.pings.length) return;
   ws.send(JSON.stringify({ type: 'health', errors: h.errors, errorMsgs: h.errorMsgs, corrections: h.corrections, moves: h.moves,
     reconnects: h.reconnects, longTasks: h.longTasks, pings: h.pings.slice(0, 20), touch: isTouchDevice }));
   Object.assign(h, { errors: 0, errorMsgs: [], corrections: 0, moves: 0, reconnects: 0, longTasks: 0, pings: [] });
 }
-setInterval(sendHealth, 60_000);
+setInterval(sendHealth, 60_000); // the server takes at most one every 30 s per connection
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') sendHealth(); });
 // Round-trip time to the server, every 10 s while playing.
 setInterval(() => {
