@@ -41,6 +41,17 @@ const INFO = `JSON.stringify({ btn: !document.getElementById('botBtn').hidden, p
   ok(d.pageErrors.length === 0 && d.serverErrors.length === 0, 'laptop: no errors', d.pageErrors[0] || d.serverErrors[0] || '');
 }
 
+// ---- what the stats learned from those games ----
+{
+  const d = drive('1366x768', [{ wait: 400 }, { click: '#botBtn' }, { wait: 600 }, { tap: 'Space' }, { wait: 400 }, { tap: 'Space' }, { wait: 400 }, { tap: 'Enter' }, { wait: 3000 },
+    { click: '#localBtn' }, { wait: 400 }, { click: '#copyCode' }, { wait: 300 },
+    { click: '#botBtn' }, { wait: 800 }, { join: true }, { wait: 1200 },
+    { eval: `fetch('/stats?key=drive&format=json').then((r) => r.json()).then((j) => JSON.stringify(Object.values(j.days).at(-1).bot))` }]);
+  let b = {}; try { b = JSON.parse(d.log.find((x) => (x.eval || '').startsWith('fetch'))?.result || '{}') || {}; } catch {}
+  ok(b.clicks === 2 && b.games === 2 && b.ends?.stop === 1 && b.ends?.friend === 1, 'stats: two button presses, two games, one stopped and one taken over by a friend', JSON.stringify(b));
+  ok(b.mine === 3 && b.bots >= 1 && b.invites === 1, 'stats: pieces counted for both sides, and the invite after playing', `you ${b.mine}, bot ${b.bots}, invites ${b.invites}`);
+}
+
 // ---- phone ----
 {
   const d = drive('390x844m', [{ wait: 400 }, { touch: '#botBtn' }, { wait: 800 }, { look: 'start' }, { touch: '[data-action=left]', times: 2 }, { wait: 150 }, { look: 'moved' },

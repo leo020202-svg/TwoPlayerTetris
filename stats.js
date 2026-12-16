@@ -55,9 +55,16 @@ const emptyDay = () => ({
   pages: {}, sources: {}, gameSources: {}, joinSources: {},
   modes: {}, // mode -> { picked, rounds, finished, playMs } (since 16 Dec 2026)
   health: {}, // 'phone' | 'computer' -> emptyHealth() (since 16 Dec 2026)
+  bot: null, // games with the computer partner: emptyBot() once there is one (since 17 Dec 2026)
 });
 
 const MODE_FIELDS = ['picked', 'rounds', 'finished', 'playMs'];
+const BOT_ENDS = ['gameover', 'stop', 'friend', 'keyboard', 'restart', 'mode', 'left'];
+const emptyBot = () => ({ clicks: 0, invites: 0, games: 0, playMs: 0, score: 0, lines: 0, mine: 0, bots: 0, ends: {} });
+function addBot(t, b) {
+  for (const f of ['clicks', 'invites', 'games', 'playMs', 'score', 'lines', 'mine', 'bots']) t[f] = (t[f] || 0) + (b[f] || 0);
+  for (const [k, n] of Object.entries(b.ends || {})) t.ends[k] = (t.ends[k] || 0) + n;
+}
 const LOCAL_ROUND_MODES = ['shared', 'split', 'garbage', 'relay', 'duo', 'architect']; // local co-op, counted as local<mode>
 
 // How the game runs on players' devices (since 16 Dec 2026), split phone / computer.
@@ -290,12 +297,30 @@ export function createStats({ file, ownHosts, saveMs = 30_000, keepDays = 400, l
     // Local co-op rounds (one keyboard, no server game), reported by the page.
     // Counted under their own mode names; never in the best scores.
     // kind 'bot': one person playing with the computer partner (counted as bot<mode>).
-    localRound(what, mode, ms, kind) {
+    localRound(what, mode, ms, kind, extra = {}) {
       if (!LOCAL_ROUND_MODES.includes(mode)) return;
-      const m = modeCounts(currentDay(), `${kind === 'bot' ? 'bot' : 'local'}${mode}`);
+      const day = currentDay();
+      const m = modeCounts(day, `${kind === 'bot' ? 'bot' : 'local'}${mode}`);
+      const played = Math.max(0, Math.min(MAX_ROUND_MS, Math.round(ms) || 0));
       if (what === 'start') add(m, 'rounds');
-      else if (what === 'end') { add(m, 'finished'); add(m, 'playMs', Math.max(0, Math.min(MAX_ROUND_MS, Math.round(ms) || 0))); }
+      else if (what === 'end') { add(m, 'finished'); add(m, 'playMs', played); }
       else return;
+      if (kind === 'bot' && what === 'end') {
+        // How the game with the bot went: how it ended, the score, and who placed the pieces.
+        const b = (day.bot ??= emptyBot());
+        b.games++; b.playMs += played;
+        b.score += count(extra.score, 10_000_000); b.lines += count(extra.lines, 100_000);
+        b.mine += count(extra.mine, 10_000); b.bots += count(extra.bots, 10_000);
+        const end = BOT_ENDS.includes(extra.reason) ? extra.reason : 'restart';
+        b.ends[end] = (b.ends[end] || 0) + 1;
+      }
+      dirty = true;
+    },
+
+    botEvent(what) {
+      if (what !== 'click' && what !== 'invite') return;
+      const b = (currentDay().bot ??= emptyBot());
+      b[what === 'click' ? 'clicks' : 'invites']++;
       dirty = true;
     },
 
@@ -365,6 +390,7 @@ function sumDays(days, keys) {
     for (const [k, n] of Object.entries(day.gameSources || {})) total.gameSources[k] = (total.gameSources[k] || 0) + n;
     for (const [k, n] of Object.entries(day.joinSources || {})) total.joinSources[k] = (total.joinSources[k] || 0) + n;
     for (const [kind, h] of Object.entries(day.health || {})) addHealth((total.health[kind] ??= emptyHealth()), h);
+    if (day.bot) addBot((total.bot ??= emptyBot()), day.bot);
     for (const [mode, c] of Object.entries(day.modes || {})) {
       const t = (total.modes[mode] ??= { picked: 0, rounds: 0, finished: 0, playMs: 0 });
       for (const f of MODE_FIELDS) t[f] += c[f] || 0;
@@ -490,6 +516,22 @@ function renderHtml(state) {
     ? `<p class="muted">Page errors seen (7 days):</p><div class="scroll"><table>${sorted(errs).slice(0, 10).map(([m, n]) => `<tr><td>${esc(m)}</td><td>${num(n)}</td></tr>`).join('')}</table></div>`
     : '';
 
+  // Games with the bot: today, last 7 days, all
+  const botKeys = Object.keys(days).filter((k) => days[k].bot).sort();
+  const botSince = botKeys.length ? dayLabel(botKeys[0]) : 'now';
+  const botRow = (label, t) => {
+    const b = t.bot || emptyBot();
+    const avg = (n) => (b.games ? Math.round(n / b.games) : 0);
+    const share = b.mine + b.bots ? `${Math.round((100 * b.mine) / (b.mine + b.bots))}%` : '';
+    return `<tr${b.clicks || b.games ? '' : ' class="zero"'}><td>${label}</td><td>${num(b.clicks)}</td><td>${num(b.games)}</td><td>${b.games ? `${(b.playMs / b.games / 60_000).toFixed(1)} min` : ''}</td><td>${b.games ? num(avg(b.score)) : ''}</td><td>${b.games ? num(avg(b.lines)) : ''}</td><td>${share}</td><td>${num(b.invites)}</td></tr>`;
+  };
+  const botWeek = sumDays(days, daysBack(7)).bot || emptyBot();
+  const botRows = [['Today', sumDays(days, daysBack(1))], ['Last 7 days', sumDays(days, daysBack(7))], ['All', sumDays(days, botKeys)]].map(([l, t]) => botRow(l, t)).join('');
+  const END_NAMES = { gameover: 'Game over', stop: 'Pressed Stop', friend: 'A friend joined', keyboard: 'Switched to keyboard co-op', restart: 'Restarted', mode: 'Changed mode', left: 'Closed the page' };
+  const botEnds = botWeek.games
+    ? `<p class="muted">How bot games ended, last 7 days: ${sorted(botWeek.ends).map(([k, n]) => `${esc(END_NAMES[k] || k)} ${num(n)}`).join(' · ')}</p>`
+    : '';
+
   const sinceLabel = new Date(state.since).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' });
   const asOf = new Date().toISOString().slice(11, 16);
 
@@ -514,6 +556,13 @@ ${dailyRows}
 <tr><td>All time</td><td>${num(players.allTime)}</td><td>${num(players.returning)}</td><td>${hours(tracked.playMs)}</td><td>${num(tracked.roundsFinished)}</td><td>${avgMin.toFixed(1)} min</td></tr>
 <tr><td>Last 7 days</td><td>${num(players.last7Days)}</td><td></td><td>${hours(sumDays(days, daysBack(7)).playMs)}</td><td>${num(sumDays(days, daysBack(7)).roundsFinished)}</td><td></td></tr>
 </table></div>
+<h2>Games with the bot (counting since ${esc(botSince)})</h2>
+<div class="scroll"><table>
+<tr><th></th><th>Pressed PLAY WITH A BOT</th><th>Games</th><th>Average game</th><th>Average score</th><th>Average lines</th><th>Pieces placed by the person</th><th>Invited a friend after</th></tr>
+${botRows}
+</table></div>
+${botEnds}
+<p class="muted">Pieces placed by the person: their share of all pieces in bot games (the bot should not play the game alone). Invited a friend after: INVITE A FRIEND pressed in a page that had played with the bot. A game counts once it ends, including when the page is closed mid-game.</p>
 <h2>Modes (counting since ${esc(modeSince)})</h2>
 <div class="scroll"><table>
 <tr><th>Mode</th><th>Picked</th><th>Rounds, 7 days</th><th>Rounds, all</th><th>Hours played</th><th>Share of play time</th><th>Average round</th></tr>

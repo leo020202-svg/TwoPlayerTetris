@@ -445,7 +445,7 @@ function onServerMessage(e) {
       // Playing on one keyboard: the online room waits in the background, unless
       // the friend it was waiting for arrives.
       // (Last messages from a room we just walked out of don't count.)
-      if (msg.playerCount === 2 && msg.running && msg.code !== localLeftCode) leaveLocal('Your friend joined, so the online game started.');
+      if (msg.playerCount === 2 && msg.running && msg.code !== localLeftCode) leaveLocal('Your friend joined, so the online game started.', 'friend');
       return;
     }
     applyState(msg);
@@ -510,7 +510,8 @@ function applyState(msg) {
     }
     if ((state.running && !lastWasRunning) || state.mode !== roundMode) { roundStartAt = Date.now(); roundMode = state.mode; }
     lastWasRunning = !!state.running;
-    if (state.local && state.gameOver) reportLocalRound('end');
+    countBotPieces(state);
+    if (state.local && state.gameOver) reportLocalRound('end', 'gameover');
     reconcileMyPiece();
     setupLocalGravity();
     resolveLocalOverlapIfNeeded();
@@ -723,6 +724,7 @@ function send(payload) {
 // Invite: on phones open the share sheet, elsewhere copy a link that drops the
 // friend straight into this room.
 copyBtn.addEventListener('click', async () => {
+  if (botPlayedHere) sendBotEvent('invite'); // inviting a friend during or after a bot game
   if (!/^[A-Z2-9]{4}$/.test(myCode)) return;
   const link = inviteLink(myCode);
   if (isTouchDevice && navigator.share) {
@@ -1063,19 +1065,37 @@ function localKeyDown(e) {
 
 // Tell the server a local round started or ended, only so the stats can count them.
 let localRoundOpen = false;
-function reportLocalRound(what) {
+// Bot games also say how they ended, the score, and how many pieces each side
+// placed, so the stats can show whether playing with the bot goes well.
+// reason: gameover | stop | friend | keyboard | restart | mode | left
+const botTally = { mine: 0, bots: 0, pids: [0, 0] };
+function reportLocalRound(what, reason = 'restart') {
   if (what === 'end' && !localRoundOpen) return;
   if (what === 'end') localRoundOpen = false;
   if (!ws || ws.readyState !== 1 || !state) return;
   if (what === 'start') localRoundOpen = true;
   const msg = { type: 'localRound', what, mode: state.mode, kind: bot ? 'bot' : 'local' };
   if (what === 'end') msg.ms = Math.max(0, Date.now() - (localGame?.startedAt || Date.now()));
+  if (bot && what === 'end') Object.assign(msg, { reason, score: state.score || 0, lines: state.lines || 0, mine: botTally.mine, bots: botTally.bots });
+  // start from the new game's first pieces, so the very first drop is counted too
+  if (bot && what === 'start') Object.assign(botTally, { mine: 0, bots: 0, pids: [0, 1].map((slot) => state.players?.[slot]?.pid || 0) });
   ws.send(JSON.stringify(msg));
 }
+// Pieces each side placed in a bot game: a new piece number means the last one landed (or was held).
+function countBotPieces(s) {
+  if (!bot || !s?.local) return;
+  s.players.forEach((p, slot) => {
+    if (p.pid > botTally.pids[slot]) { if (botTally.pids[slot] || p.pid > 1) { if (slot === 0) botTally.mine += p.pid - botTally.pids[slot]; else botTally.bots += p.pid - botTally.pids[slot]; } botTally.pids[slot] = p.pid; }
+  });
+}
+function sendBotEvent(what) { if (ws?.readyState === 1) ws.send(JSON.stringify({ type: 'botEvent', what })); }
+let botPlayedHere = false; // this page has played with the bot: an invite afterwards counts as one the bot led to
+// Closing the page in the middle of a bot game.
+window.addEventListener('pagehide', () => { if (bot) reportLocalRound('end', 'left'); });
 
 function startLocalRound(mode) {
   if (!localGame) return;
-  reportLocalRound('end');
+  reportLocalRound('end', mode && mode !== state?.mode ? 'mode' : 'restart');
   localGame.start(mode);
   reportLocalRound('start');
 }
@@ -1086,6 +1106,8 @@ let localLeftCode = null; // the online room left behind when local co-op starte
 function enterBot() {
   if (localGame) return;
   if (state?.playerCount === 2) return; // a friend is already here
+  sendBotEvent('click');
+  botPlayedHere = true;
   localLeftCode = null;
   stopAllRepeats();
   localGame = createLocalGame({ onChange: applyState });
@@ -1100,7 +1122,7 @@ function enterBot() {
 }
 
 function enterLocal() {
-  if (bot) leaveLocal(); // from the bot game straight to two people on this keyboard
+  if (bot) leaveLocal('', 'keyboard'); // from the bot game straight to two people on this keyboard
   if (localGame || isTouchDevice) return;
   if (state?.playerCount === 2) {
     // A friend is in the online room: leave it for a fresh room, so they aren't left with a frozen partner.
@@ -1118,9 +1140,9 @@ function enterLocal() {
   localBtn?.blur(); // or Space / Enter would press the button instead of dropping a piece
 }
 
-function leaveLocal(message = '') {
+function leaveLocal(message = '', reason = 'stop') {
   if (!localGame) return;
-  reportLocalRound('end');
+  reportLocalRound('end', reason);
   stopAllRepeats();
   bot?.stop();
   bot = null;

@@ -1135,7 +1135,14 @@ wss.on('connection', (ws, req) => {
       const now = Date.now();
       // An end and the next start arrive together, so allow 20 per 10 s (flicking through the modes) rather than one per second.
       ws.localRoundTimes = (ws.localRoundTimes || []).filter((t) => now - t < 10_000);
-      if (!ws.internal && ws.localRoundTimes.length < 20) { ws.localRoundTimes.push(now); stats.localRound(msg.what, msg.mode, msg.ms, msg.kind); }
+      if (!ws.internal && ws.localRoundTimes.length < 20) { ws.localRoundTimes.push(now); stats.localRound(msg.what, msg.mode, msg.ms, msg.kind, msg); }
+      return;
+    }
+    // Bot games: the button was pressed, or a friend was invited after playing with the bot.
+    if (msg.type === 'botEvent') {
+      const now = Date.now();
+      ws.botEventTimes = (ws.botEventTimes || []).filter((t) => now - t < 60_000);
+      if (!ws.internal && ws.botEventTimes.length < 10) { ws.botEventTimes.push(now); stats.botEvent(msg.what); }
       return;
     }
     if (msg.type === 'health') {

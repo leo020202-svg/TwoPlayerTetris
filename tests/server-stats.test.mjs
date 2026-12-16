@@ -42,6 +42,13 @@ B.send(JSON.stringify({ type: 'health', moves: 10, pings: [600] }));
 A.send(JSON.stringify({ type: 'localRound', what: 'start', mode: 'shared' }));
 A.send(JSON.stringify({ type: 'localRound', what: 'end', mode: 'shared', ms: 5000 }));
 A.send(JSON.stringify({ type: 'localRound', what: 'start', mode: 'tennis' })); // not a mode
+// bot games: button presses, how they ended, score, pieces, invites after
+A.send(JSON.stringify({ type: 'botEvent', what: 'click' })); A.send(JSON.stringify({ type: 'botEvent', what: 'nonsense' }));
+A.send(JSON.stringify({ type: 'localRound', what: 'start', mode: 'duo', kind: 'bot' }));
+A.send(JSON.stringify({ type: 'localRound', what: 'end', mode: 'duo', kind: 'bot', ms: 60000, reason: 'gameover', score: 1200, lines: 9, mine: 20, bots: 22 }));
+A.send(JSON.stringify({ type: 'localRound', what: 'start', mode: 'shared', kind: 'bot' }));
+A.send(JSON.stringify({ type: 'localRound', what: 'end', mode: 'shared', kind: 'bot', ms: 30000, reason: 'whatever', score: -5, lines: 'x', mine: 4, bots: 6 }));
+A.send(JSON.stringify({ type: 'botEvent', what: 'invite' }));
 await sleep(300);
 B.close(); await sleep(1500);
 
@@ -59,6 +66,9 @@ say('health: 50 reports in a row count as one, numbers capped', hc?.reports === 
 say('health: phone kept apart, slow ping in its bucket', hp?.reports === 1 && hp.moves === 10 && hp.pingBuckets['400+'] === 1, JSON.stringify(hp));
 say('report page: all sections, no NaN / undefined, error text escaped', ['Players and play time', 'Best scores by mode', 'Friend joined, by source', 'Modes (counting', "How the game runs on players' devices", 'Local co-op: Shared'].every((t) => html.includes(t)) && !/NaN|undefined/.test(html) && html.includes('boom &lt;b&gt;') && !html.includes('boom <b>'));
 await sleep(700);
+const b = d.bot;
+say('bot games: presses, games, how they ended, score and pieces', b && b.clicks === 1 && b.invites === 1 && b.games === 2 && b.playMs === 90000 && b.score === 1200 && b.lines === 9 && b.mine === 24 && b.bots === 28 && b.ends.gameover === 1 && b.ends.restart === 1 && d.modes.botduo?.rounds === 1, JSON.stringify(b));
+say('report page shows the bot table', html.includes('Games with the bot') && html.includes('Game over 1') && html.includes('46%'));
 say('saved to disk', fs.existsSync(path.join(dir, 'stats.json')) && JSON.parse(fs.readFileSync(path.join(dir, 'stats.json'), 'utf8')).version === 2);
 A.close(); srv.kill();
 const errs = log.split('\n').filter((l) => / ERR |uncaught|stats: /i.test(l));
