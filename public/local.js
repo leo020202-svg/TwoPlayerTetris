@@ -179,6 +179,10 @@ export function createLocalGame({ onChange = () => {}, random = Math.random, tim
       if (tickTimer) { timers.clearInterval(tickTimer); tickTimer = null; }
     },
 
+    // Freeze the falling (the tab went out of view) and carry on later.
+    pause() { if (tickTimer) { timers.clearInterval(tickTimer); tickTimer = null; } },
+    resume() { if (g.running && !tickTimer) restartTick(); },
+
     setColor(slot, color) { g.players[slot].color = color; onChange(state()); },
 
     // action: left | right | down | rotate | drop | hold. Returns true if something changed.

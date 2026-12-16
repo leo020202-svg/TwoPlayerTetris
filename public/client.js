@@ -268,15 +268,15 @@ function connect() {
     goOffline();
     if (e.code === 4001) {
       gaveUp = true;
-      setStatus('This game was opened in another tab. Refresh to play here.');
+      if (!localGame) setStatus('This game was opened in another tab. Refresh to play here.');
       return;
     }
     if (Date.now() - offlineSince > RECONNECT_FOR_MS) {
       gaveUp = true;
-      setStatus('Disconnected. Refresh to reconnect.');
+      if (!localGame) setStatus('Disconnected. Refresh to reconnect.');
       return;
     }
-    setStatus('Connection lost. Reconnecting…');
+    if (!localGame) setStatus('Connection lost. Reconnecting…'); // a local game doesn't need the connection
     const delay = [300, 1000, 2000, 3000][reconnectTries] ?? 5000;
     reconnectTries++;
     reconnectTimer = setTimeout(connect, delay);
@@ -401,7 +401,9 @@ function applyState(msg) {
     // A round is starting: if the cursor is still in the name box, the game
     // keys would type letters instead of moving pieces.
     if (state.running && !lastWasRunning && document.activeElement === nameInput) nameInput.blur();
-    if (isTouchDevice && state.running && !lastWasRunning) {
+    // The same on a laptop screen too short to show the whole board under the
+    // room and mode bars.
+    if (state.running && !lastWasRunning && (isTouchDevice || canvas1.getBoundingClientRect().bottom > innerHeight)) {
       document.querySelector('.topstats')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
     if ((state.running && !lastWasRunning) || state.mode !== roundMode) { roundStartAt = Date.now(); roundMode = state.mode; }
@@ -943,8 +945,9 @@ function localKeyDown(e) {
 let localRoundOpen = false;
 function reportLocalRound(what) {
   if (what === 'end' && !localRoundOpen) return;
-  localRoundOpen = what === 'start';
+  if (what === 'end') localRoundOpen = false;
   if (!ws || ws.readyState !== 1 || !state) return;
+  if (what === 'start') localRoundOpen = true;
   const msg = { type: 'localRound', what, mode: state.mode };
   if (what === 'end') msg.ms = Math.max(0, Date.now() - (localGame?.startedAt || Date.now()));
   ws.send(JSON.stringify(msg));
@@ -995,13 +998,22 @@ function leaveLocal(message = '') {
   if (localBtn) { localBtn.textContent = 'SAME KEYBOARD'; localBtn.setAttribute('aria-pressed', 'false'); }
   document.getElementById('p1You').hidden = mySlot !== 0;
   document.getElementById('p2You').hidden = mySlot !== 1;
-  lastWasGameOver = false;
+  // Carry on from where the online room is: a game over there from earlier is
+  // not a new one (it would be saved to the leaderboard a second time).
+  lastWasGameOver = !!serverState?.gameOver;
   lastWasRunning = false;
+  localBtn?.blur(); // or Enter would press the button again and jump back into local co-op
   if (serverState) applyState(serverState);
   else { state = null; ctx1.fillStyle = '#05080f'; ctx1.fillRect(0, 0, canvas1.width, canvas1.height); }
   setRoomMsg(message, 'info');
   if (message) setTimeout(() => setRoomMsg(''), 4000);
 }
+
+// Nobody can play a tab they can't see: the local game waits until it is back.
+document.addEventListener('visibilitychange', () => {
+  if (!localGame) return;
+  if (document.hidden) { stopAllRepeats(); localGame.pause(); } else localGame.resume();
+});
 
 if (localBtn) {
   if (isTouchDevice) localBtn.hidden = true; // phones have no keyboard for two

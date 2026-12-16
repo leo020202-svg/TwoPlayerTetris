@@ -1,0 +1,68 @@
+// The stats the server keeps: rounds, play time, players, sources, modes,
+// local rounds, device health and its limits. node tests/server-stats.test.mjs
+import { spawn } from 'child_process';
+import fs from 'fs'; import os from 'os'; import path from 'path';
+import { fileURLToPath } from 'url';
+import WS from 'ws';
+const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tpt-stats-'));
+const PORT = 3996;
+const srv = spawn(process.execPath, ['server.js'], { cwd: repo, env: { ...process.env, PORT: String(PORT), STATS_FILE: path.join(dir, 'stats.json'), STATS_SAVE_MS: '500', STATS_KEY: 'testkey' }, stdio: ['ignore', 'pipe', 'pipe'] });
+let log = ''; srv.stdout.on('data', (d) => { log += d; }); srv.stderr.on('data', (d) => { log += d; });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let fails = 0;
+const say = (name, cond, extra = '') => { console.log(`${cond ? 'PASS' : 'FAIL'} ${name} ${extra}`); if (!cond) fails++; };
+await sleep(1200);
+const UA = { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0) Chrome/120' } };
+const PHONE = { headers: { 'User-Agent': 'Mozilla/5.0 (Linux; Android 14) Chrome/120 Mobile' } };
+function client(q, opts = UA) {
+  const ws = new WS(`ws://localhost:${PORT}/?${new URLSearchParams(q)}`, opts);
+  ws.msgs = []; ws.on('message', (m) => ws.msgs.push(JSON.parse(m)));
+  return new Promise((r) => ws.on('open', () => r(ws)));
+}
+const A = await client({ p: 'a'.repeat(32), s: '?utm_source=x', r: '' });
+await sleep(300);
+const code = A.msgs.find((m) => m.type === 'welcome').code;
+const B = await client({ p: 'b'.repeat(32), s: `?room=${code}`, r: '' }, PHONE);
+await sleep(200);
+B.send(JSON.stringify({ type: 'join', code }));
+await sleep(300);
+for (let i = 0; i < 12; i++) { A.send(JSON.stringify({ type: 'drop', seq: i + 1 })); B.send(JSON.stringify({ type: 'drop', seq: i + 1 })); await sleep(100); }
+A.send(JSON.stringify({ type: 'gameOver' })); await sleep(300);
+A.send(JSON.stringify({ type: 'restart' })); await sleep(300);
+A.send(JSON.stringify({ type: 'setMode', mode: 'split' })); await sleep(300);
+
+// pings are answered, at most one per 5 s
+A.send(JSON.stringify({ type: 'rtt', t: 123 })); A.send(JSON.stringify({ type: 'rtt', t: 124 })); await sleep(200);
+say('ping is answered once, a second one right after is ignored', A.msgs.filter((m) => m.type === 'rtt').length === 1 && A.msgs.find((m) => m.type === 'rtt').t === 123);
+// health: one report per 30 s per connection, numbers capped, split phone / computer
+for (let i = 0; i < 50; i++) A.send(JSON.stringify({ type: 'health', errors: 1e9, moves: 1e9, corrections: 2, reconnects: 1, longTasks: 1, pings: [40, 250, 'x', -1], errorMsgs: ['boom <b>'] }));
+B.send(JSON.stringify({ type: 'health', moves: 10, pings: [600] }));
+// local rounds
+A.send(JSON.stringify({ type: 'localRound', what: 'start', mode: 'shared' }));
+A.send(JSON.stringify({ type: 'localRound', what: 'end', mode: 'shared', ms: 5000 }));
+A.send(JSON.stringify({ type: 'localRound', what: 'start', mode: 'duo' })); // not a local mode
+await sleep(300);
+B.close(); await sleep(1500);
+
+const json = await (await fetch(`http://localhost:${PORT}/stats?key=testkey&format=json`, UA)).json();
+const html = await (await fetch(`http://localhost:${PORT}/stats?key=testkey`, UA)).text();
+const d = Object.values(json.days).at(-1);
+say('report needs the key', (await fetch(`http://localhost:${PORT}/stats`, UA)).status === 404 && (await fetch(`http://localhost:${PORT}/stats?key=wrong`, UA)).status === 404);
+say('rounds, finished rounds and play time', d.rounds >= 3 && d.roundsFinished >= 3 && d.playMs > 0, JSON.stringify({ rounds: d.rounds, finished: d.roundsFinished, playMs: d.playMs }));
+say('two different players, one friend joined', d.players === 2 && d.newPlayers === 2 && d.friendsJoined === 1 && json.uniquePlayers.allTime === 2);
+say('sources: campaign tag and invite link', d.gameSources['utm:x'] === 1 && d.gameSources['invite link'] === 1 && d.joinSources['invite link'] === 1, JSON.stringify(d.gameSources));
+say('modes: split picked once, rounds per mode', d.modes.split?.picked === 1 && d.modes.split?.rounds === 1 && d.modes.shared?.rounds >= 2, JSON.stringify(d.modes));
+say('local rounds under their own name, wrong mode refused, not in best scores', d.modes.localshared?.rounds === 1 && d.modes.localshared?.finished === 1 && d.modes.localshared?.playMs === 5000 && !d.modes.localduo && !json.best.localshared, JSON.stringify(d.modes.localshared));
+const hc = d.health?.computer, hp = d.health?.phone;
+say('health: 50 reports in a row count as one, numbers capped', hc?.reports === 1 && hc.errors === 100 && hc.moves === 20000 && hc.corrections === 2 && hc.pings === 2, JSON.stringify(hc));
+say('health: phone kept apart, slow ping in its bucket', hp?.reports === 1 && hp.moves === 10 && hp.pingBuckets['400+'] === 1, JSON.stringify(hp));
+say('report page: all sections, no NaN / undefined, error text escaped', ['Players and play time', 'Best scores by mode', 'Friend joined, by source', 'Modes (counting', "How the game runs on players' devices", 'Same keyboard: Shared'].every((t) => html.includes(t)) && !/NaN|undefined/.test(html) && html.includes('boom &lt;b&gt;') && !html.includes('boom <b>'));
+await sleep(700);
+say('saved to disk', fs.existsSync(path.join(dir, 'stats.json')) && JSON.parse(fs.readFileSync(path.join(dir, 'stats.json'), 'utf8')).version === 2);
+A.close(); srv.kill();
+const errs = log.split('\n').filter((l) => / ERR |uncaught|stats: /i.test(l));
+say('no server errors', errs.length === 0, errs[0] || '');
+try { fs.rmSync(dir, { recursive: true, force: true }); } catch {}
+console.log(fails ? `\n${fails} FAILED` : '\nall passed');
+process.exit(fails ? 1 : 0);

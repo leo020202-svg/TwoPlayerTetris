@@ -55,7 +55,8 @@ html, body {
 .room-join { display: flex; gap: 6px; margin-left: auto; }
 
 .room-join input {
-  width: 120px;
+  width: 138px; /* room for the whole "ENTER CODE" hint */
+  flex-shrink: 0; /* the busy room bar must not squeeze it */
   padding: 8px 10px;
   background: #05080f;
   border: 1px solid #1b2747;
@@ -749,6 +750,12 @@ kbd {
 }
 
 /* Touch screens: bigger tap targets, and a board that fits above the touch pad */
+/* Laptops: keep the whole board on a short screen (the page scrolls the score
+   row to the top when a round starts; this leaves room for it and the mode banner). */
+@media (pointer: fine) {
+  #board { width: auto !important; height: clamp(320px, calc(100vh - 160px), 600px) !important; }
+}
+
 @media (pointer: coarse) {
   .btn, .mode-btn { min-height: 44px; }
   .room-join input, .name-group input { min-height: 44px; }
