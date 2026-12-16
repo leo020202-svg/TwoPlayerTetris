@@ -1059,6 +1059,13 @@ function showPlayMode(local) {
   if (note) note.hidden = !local;
 }
 
+// Room bar layout while it is being chosen: ?bar=a | b | c (b unless asked).
+document.body.classList.add(`bar-${(new URLSearchParams(location.search).get('bar') || 'b').replace(/[^abc]/g, '') || 'b'}`);
+document.getElementById('haveCodeLink')?.addEventListener('click', () => { document.body.classList.add('join-open'); joinInput.focus(); });
+document.getElementById('localLink')?.addEventListener('click', (e) => { if (!localGame) enterLocal(); e.currentTarget.blur(); });
+document.getElementById('onlineLink')?.addEventListener('click', (e) => { if (localGame) leaveLocal(); e.currentTarget.blur(); });
+if (isTouchDevice) { document.body.classList.add('touch'); const l = document.getElementById('localLink'); if (l) l.hidden = true; }
+
 if (localBtn && onlineBtn) {
   // Phones have no keyboard for two: there is only online, so no switch.
   if (isTouchDevice) { document.getElementById('playSwitch').hidden = true; localBtn.hidden = true; }

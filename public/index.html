@@ -85,12 +85,15 @@
       </div>
       <div class="online-controls" id="onlineControls">
         <div class="room-code-group">
+          <span class="cap">Play online</span>
           <button type="button" id="copyCode" class="btn primary" aria-label="Invite a friend: copy a link to your room">INVITE A FRIEND</button>
           <span class="room-label" id="roomCodeLabel">ROOM</span>
+          <span class="room-or">or tell them the code</span>
           <span class="room-code" id="roomCode" aria-labelledby="roomCodeLabel" aria-live="polite">----</span>
           <button type="button" id="newRoomBtn" class="link-btn" title="Leave this room and get a fresh code">new code</button>
         </div>
         <form class="room-join" id="joinForm" autocomplete="off">
+          <span class="cap">Got a code from a friend?</span>
           <label for="joinInput" class="room-label">HAVE A CODE?</label>
           <input
             id="joinInput"
@@ -102,8 +105,13 @@
             autocapitalize="characters" />
           <button type="submit" class="btn">JOIN</button>
         </form>
+        <div class="bar-links">
+          <span class="cap">One computer, two players</span>
+          <button type="button" id="haveCodeLink" class="link-btn">I have a code</button>
+          <button type="button" id="localLink" class="link-btn">Play on this keyboard</button>
+        </div>
       </div>
-      <p class="local-note" id="localNote" hidden>Two players on this keyboard. <span class="p1tag">P1</span> W A S D and Space. <span class="p2tag">P2</span> arrow keys and Enter.</p>
+      <p class="local-note" id="localNote" hidden>Two players on this keyboard. <span class="p1tag">P1</span> W A S D and Space. <span class="p2tag">P2</span> arrow keys and Enter. <button type="button" id="onlineLink" class="link-btn">Back to online</button></p>
       <div class="room-msg" id="roomMsg" role="status"></div>
     </div>
 
