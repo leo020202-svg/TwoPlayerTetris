@@ -1141,6 +1141,7 @@ wss.on('connection', (ws, req) => {
   ws.on('pong', () => { ws.isAlive = true; });
   ws.connectIp = (req?.headers?.['fly-client-ip']) || req?.socket?.remoteAddress || '?';
   ws.internal = stats.isInternal(req);
+  ws.isPhone = /Mobi|Android|iPhone|iPad|iPod/i.test(req?.headers?.['user-agent'] || '');
   // The page sends its random player ID and where it came from on the socket URL.
   const connectQuery = new URL(req?.url || '/', 'http://x').searchParams;
   ws.playerKey = /^[a-f0-9]{16,64}$/.test(connectQuery.get('p') || '') ? connectQuery.get('p') : null;
@@ -1180,6 +1181,9 @@ wss.on('connection', (ws, req) => {
   ws.on('message', (data) => {
     let msg;
     try { msg = JSON.parse(data); } catch { return; }
+    // Ping for the page's own round-trip measurement; answered before anything else.
+    if (msg.type === 'rtt') { if (typeof msg.t === 'number' && ws.readyState === 1) ws.send(JSON.stringify({ type: 'rtt', t: msg.t })); return; }
+    if (msg.type === 'health') { if (!ws.internal) stats.health(msg, ws.isPhone); return; }
     const currentRoom = rooms.get(ws.roomCode);
     if (!currentRoom) return;
     if (currentRoom.running && (msg.type === 'piece' || GAME_ACTIONS.has(msg.type))) currentRoom.lastInputAt = Date.now();

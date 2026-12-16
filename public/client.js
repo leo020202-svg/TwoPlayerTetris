@@ -214,6 +214,36 @@ let reconnectTries = 0;
 let gaveUp = false;
 let everConnected = false;
 
+// ---- health report: how the game runs on this device (no personal data) ----
+// Counts since the last report; sent to the server every minute while connected.
+const health = { errors: 0, errorMsgs: [], corrections: 0, moves: 0, reconnects: 0, longTasks: 0, pings: [] };
+function noteError(msg) {
+  health.errors++;
+  const m = String(msg || 'unknown').replace(/https?:\/\/\S+/g, '').slice(0, 120);
+  if (health.errorMsgs.length < 3 && !health.errorMsgs.includes(m)) health.errorMsgs.push(m);
+}
+window.addEventListener('error', (e) => noteError(e.message));
+window.addEventListener('unhandledrejection', (e) => noteError(e.reason?.message || e.reason));
+try {
+  // Moments the page froze for 200 ms or more (Chrome and Android; Safari doesn't report these).
+  new PerformanceObserver((list) => { for (const t of list.getEntries()) if (t.duration >= 200) health.longTasks++; })
+    .observe({ type: 'longtask', buffered: false });
+} catch {}
+function sendHealth() {
+  if (!ws || ws.readyState !== 1) return;
+  const h = health;
+  if (!h.errors && !h.corrections && !h.moves && !h.reconnects && !h.longTasks && !h.pings.length) return;
+  ws.send(JSON.stringify({ type: 'health', errors: h.errors, errorMsgs: h.errorMsgs, corrections: h.corrections, moves: h.moves,
+    reconnects: h.reconnects, longTasks: h.longTasks, pings: h.pings.slice(0, 20), touch: isTouchDevice }));
+  Object.assign(h, { errors: 0, errorMsgs: [], corrections: 0, moves: 0, reconnects: 0, longTasks: 0, pings: [] });
+}
+setInterval(sendHealth, 60_000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') sendHealth(); });
+// Round-trip time to the server, every 10 s while playing.
+setInterval(() => {
+  if (ws?.readyState === 1 && state?.running && !document.hidden) ws.send(JSON.stringify({ type: 'rtt', t: performance.now() }));
+}, 10_000);
+
 function connect() {
   if (gaveUp) return;
   if (ws && (ws.readyState === 0 || ws.readyState === 1)) return;
@@ -266,13 +296,21 @@ window.addEventListener('online', reconnectNow);
 function onServerMessage(e) {
   if (e.target !== ws) return;
   const msg = JSON.parse(e.data);
+  if (msg.type === 'rtt') {
+    const ms = Math.round(performance.now() - msg.t);
+    if (ms >= 0 && ms < 30_000 && health.pings.length < 20) health.pings.push(ms);
+    return;
+  }
   if (msg.type === 'welcome') {
-    const wasOffline = everConnected;
+    // Only a welcome after a lost connection is a reconnect; joining a friend's room
+    // also sends a welcome, and must not say "Reconnected".
+    const wasOffline = everConnected && offline;
     everConnected = true;
     offline = false;
     offlineSince = 0;
     reconnectTries = 0;
     if (wasOffline) {
+      health.reconnects++;
       setRoomMsg(msg.resumed ? 'Reconnected' : 'Reconnected, but your old room had closed. This is a new room.', msg.resumed ? 'info' : 'error');
       if (msg.resumed) setTimeout(() => setRoomMsg(''), 2500);
     }
@@ -446,6 +484,7 @@ function reconcileMyPiece() {
   // land somewhere else than drawn.
   if (!pendingDrop && (me.lastSeq || 0) === lastSentSeq
       && (srv.x !== myPredicted.x || srv.y !== myPredicted.y || srv.rot !== myPredicted.rot)) {
+    health.corrections++;
     myPredicted = { type: srv.type, rot: srv.rot, x: srv.x, y: srv.y };
   }
 }
@@ -698,6 +737,7 @@ function attemptLocalHardDrop() {
 function doMove(action) {
   if (!isDuoActionAllowed(action)) return;
   if (!canControl() || !myPredicted) return;
+  health.moves++;
   // Duo: the server moves the shared piece. Send the key and show it at once;
   // reconcileMyPiece keeps it on screen until the server confirms it. A move that
   // looks blocked here is still sent: the partner may have turned the piece already.

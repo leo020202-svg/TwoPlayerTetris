@@ -54,9 +54,21 @@ const emptyDay = () => ({
   roundsFinished: 0, playMs: 0, players: 0, newPlayers: 0,
   pages: {}, sources: {}, gameSources: {}, joinSources: {},
   modes: {}, // mode -> { picked, rounds, finished, playMs } (since 16 Dec 2026)
+  health: {}, // 'phone' | 'computer' -> emptyHealth() (since 16 Dec 2026)
 });
 
 const MODE_FIELDS = ['picked', 'rounds', 'finished', 'playMs'];
+
+// How the game runs on players' devices (since 16 Dec 2026), split phone / computer.
+const HEALTH_FIELDS = ['reports', 'errors', 'corrections', 'moves', 'reconnects', 'longTasks', 'pings', 'pingMsSum'];
+const PING_BUCKETS = [[50, '<50'], [100, '50-100'], [200, '100-200'], [400, '200-400'], [Infinity, '400+']];
+const emptyHealth = () => ({ reports: 0, errors: 0, corrections: 0, moves: 0, reconnects: 0, longTasks: 0, pings: 0, pingMsSum: 0, pingBuckets: {}, errorMsgs: {} });
+const count = (v, max) => (Number.isFinite(v) && v > 0 ? Math.min(max, Math.floor(v)) : 0);
+function addHealth(t, h) {
+  for (const f of HEALTH_FIELDS) t[f] = (t[f] || 0) + (h[f] || 0);
+  for (const [k, n] of Object.entries(h.pingBuckets || {})) t.pingBuckets[k] = (t.pingBuckets[k] || 0) + n;
+  for (const [k, n] of Object.entries(h.errorMsgs || {})) t.errorMsgs[k] = (t.errorMsgs[k] || 0) + n;
+}
 function modeCounts(day, mode) {
   day.modes ??= {};
   return (day.modes[mode] ??= { picked: 0, rounds: 0, finished: 0, playMs: 0 });
@@ -255,6 +267,31 @@ export function createStats({ file, ownHosts, saveMs = 30_000, keepDays = 400, l
       dirty = true;
     },
 
+    // A game page's minute report: errors, piece corrections, reconnects, freezes, pings.
+    health(msg, phone) {
+      const day = currentDay();
+      day.health ??= {};
+      const h = (day.health[phone ? 'phone' : 'computer'] ??= emptyHealth());
+      h.reports++;
+      h.errors += count(msg.errors, 100);
+      h.corrections += count(msg.corrections, 1000);
+      h.moves += count(msg.moves, 20000);
+      h.reconnects += count(msg.reconnects, 50);
+      h.longTasks += count(msg.longTasks, 500);
+      for (const p of Array.isArray(msg.pings) ? msg.pings.slice(0, 20) : []) {
+        if (!Number.isFinite(p) || p < 0 || p > 30_000) continue;
+        h.pings++; h.pingMsSum += Math.round(p);
+        const label = PING_BUCKETS.find(([max]) => p < max)[1];
+        h.pingBuckets[label] = (h.pingBuckets[label] || 0) + 1;
+      }
+      for (const m of Array.isArray(msg.errorMsgs) ? msg.errorMsgs.slice(0, 3) : []) {
+        if (typeof m !== 'string') continue;
+        const key = m.replace(/[^\x20-\x7e]/g, '?').slice(0, 120);
+        if (key in h.errorMsgs || Object.keys(h.errorMsgs).length < 20) h.errorMsgs[key] = (h.errorMsgs[key] || 0) + 1;
+      }
+      dirty = true;
+    },
+
     keyOk(given) {
       const key = process.env.STATS_KEY;
       if (!key || typeof given !== 'string' || !given) return false;
@@ -295,6 +332,7 @@ function sumDays(days, keys) {
     for (const [k, n] of Object.entries(day.sources || {})) total.sources[k] = (total.sources[k] || 0) + n;
     for (const [k, n] of Object.entries(day.gameSources || {})) total.gameSources[k] = (total.gameSources[k] || 0) + n;
     for (const [k, n] of Object.entries(day.joinSources || {})) total.joinSources[k] = (total.joinSources[k] || 0) + n;
+    for (const [kind, h] of Object.entries(day.health || {})) addHealth((total.health[kind] ??= emptyHealth()), h);
     for (const [mode, c] of Object.entries(day.modes || {})) {
       const t = (total.modes[mode] ??= { picked: 0, rounds: 0, finished: 0, playMs: 0 });
       for (const f of MODE_FIELDS) t[f] += c[f] || 0;
@@ -398,6 +436,28 @@ function renderHtml(state) {
     }).join('');
   const modeSince = modeKeys.length ? dayLabel(modeKeys.sort()[0]) : 'now';
 
+  // Device health: last 7 days, phones and computers apart
+  const healthKeys = Object.keys(days).filter((k) => days[k].health && Object.keys(days[k].health).length).sort();
+  const healthSince = healthKeys.length ? dayLabel(healthKeys[0]) : 'now';
+  const hw = sumDays(days, daysBack(7)).health;
+  const pingMid = (h) => {
+    if (!h.pings) return '';
+    let seen = 0;
+    for (const [, label] of PING_BUCKETS) { seen += h.pingBuckets[label] || 0; if (seen * 2 >= h.pings) return `${label} ms`; }
+    return '';
+  };
+  const per1k = (n, moves) => (moves ? ` <span class="muted">(${((1000 * n) / moves).toFixed(1)} per 1,000 moves)</span>` : '');
+  const healthRows = ['phone', 'computer'].map((kind) => {
+    const h = hw[kind] || emptyHealth();
+    const slow = (h.pingBuckets['200-400'] || 0) + (h.pingBuckets['400+'] || 0);
+    return `<tr${h.reports ? '' : ' class="zero"'}><td>${kind === 'phone' ? 'Phones, 7 days' : 'Computers, 7 days'}</td><td>${num(h.reports)}</td><td>${num(h.moves)}</td><td>${num(h.errors)}</td><td>${num(h.corrections)}${per1k(h.corrections, h.moves)}</td><td>${num(h.reconnects)}</td><td>${num(h.longTasks)}</td><td>${pingMid(h)}</td><td>${h.pings ? `${Math.round((100 * slow) / h.pings)}%` : ''}</td></tr>`;
+  }).join('');
+  const errs = {};
+  for (const h of Object.values(hw)) for (const [m, n] of Object.entries(h.errorMsgs || {})) errs[m] = (errs[m] || 0) + n;
+  const errorList = Object.keys(errs).length
+    ? `<p class="muted">Page errors seen (7 days):</p><div class="scroll"><table>${sorted(errs).slice(0, 10).map(([m, n]) => `<tr><td>${esc(m)}</td><td>${num(n)}</td></tr>`).join('')}</table></div>`
+    : '';
+
   const sinceLabel = new Date(state.since).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' });
   const asOf = new Date().toISOString().slice(11, 16);
 
@@ -428,6 +488,13 @@ ${dailyRows}
 ${modeRows}
 </table></div>
 <p class="muted">Every room starts in Shared, so "Picked" (a player pressed that mode's button) shows what people choose on purpose; Shared's rounds include everyone who never switched.</p>
+<h2>How the game runs on players' devices (counting since ${esc(healthSince)})</h2>
+<div class="scroll"><table>
+<tr><th></th><th>Minutes reported</th><th>Moves</th><th>Page errors</th><th>Piece corrected</th><th>Reconnects</th><th>Freezes 200 ms+</th><th>Median-ish ping</th><th>Pings over 200 ms</th></tr>
+${healthRows}
+</table></div>
+${errorList}
+<p class="muted">Each open game reports once a minute. Piece corrected: the page drew a piece somewhere the server didn't accept and moved it back (more often with a slow connection). Freezes are only reported by Chrome-based browsers, not Safari. Ping: time for a message to reach the server and come back, measured every 10 s during play.</p>
 <h2>Best scores by mode</h2>
 <div class="scroll"><table>
 <tr><th>Mode</th><th>Score</th><th>Lines</th><th>Level</th><th>Day</th></tr>
