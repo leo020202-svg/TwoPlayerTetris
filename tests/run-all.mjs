@@ -55,6 +55,8 @@ passFail('Server: stats, health, local rounds', 'server-stats.test.mjs');
 passFail('Server: reconnect and seats', 'server-reconnect.test.mjs');
 passFail('Server: modes, Architect, bad messages', 'server-rest.test.mjs');
 passFail('Local co-op in a real browser', 'local-browser.mjs');
+passFail('Bot partner rules (node)', 'bot.test.mjs');
+passFail('Play with a bot, real browser', 'bot-browser.mjs');
 passFail('Screen sizes, desktop to phone', 'screens.mjs');
 if (quick) online('Online game, real browsers, 0 and 300 ms ping', { ROOMS: '[[0,0],[300,300]]', MODES: 'shared,split,duo,relay' }, 25);
 else online('Online game, real browsers, all modes, 0 / 150 / 300 / 600 / mixed ping', { ROOMS: '[[0,0],[150,150],[300,300],[600,600],[30,300]]' }, 25);

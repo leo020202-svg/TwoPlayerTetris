@@ -1,4 +1,5 @@
 import { createLocalGame, LOCAL_MODES } from './local.js';
+import { createBot } from './bot.js';
 import {
   COLS, ROWS, COLOR_INDEX,
   pieceCells, ghostCells,
@@ -303,7 +304,8 @@ let reconnectTimer = null;
 let reconnectTries = 0;
 let gaveUp = false;
 let everConnected = false;
-let localGame = null;   // the local co-op engine while two people play on this keyboard
+let localGame = null;
+let bot = null;        // the computer partner while someone plays with a bot (a local game too)   // the local co-op engine while two people play on this keyboard
 let serverState = null; // the online room's latest state, kept while local co-op is on
 
 // ---- health report: how the game runs on this device (no personal data) ----
@@ -535,7 +537,7 @@ function applyModeLayout(mode) {
   }[mode];
   if (activeBtn) { activeBtn.classList.add('active'); activeBtn.setAttribute('aria-pressed', 'true'); }
 
-  const local = !!state?.local;
+  const local = !!state?.local && !bot; // with a bot, one person plays: the usual controls
   controlsDefaultEl.hidden = local || mode === 'duo';
   controlsDuoEl.hidden = local || mode !== 'duo';
   if (controlsLocalEl) controlsLocalEl.hidden = !local;
@@ -878,6 +880,8 @@ function attemptLocalHardDrop() {
 }
 
 function doMove(action) {
+  // Playing with a bot (also on phones): the buttons steer player 1 of the local game.
+  if (localGame) { if (bot) localGame.act(0, action); return; }
   if (!isDuoActionAllowed(action)) return;
   if (!canControl() || !myPredicted) return;
   health.moves++;
@@ -962,7 +966,7 @@ document.addEventListener('keydown', (e) => {
 
 document.addEventListener('keyup', (e) => {
   const lk = LOCAL_KEYS[e.code];
-  if (lk) stopRepeat(`local${lk[0]}${lk[1]}`);
+  if (lk) stopRepeat(`local${bot ? 0 : lk[0]}${lk[1]}`); // with a bot, both key sets steer player 1
   const k = e.key;
   if (k === 'ArrowLeft'  || k === 'a' || k === 'A') stopRepeat('L');
   else if (k === 'ArrowRight' || k === 'd' || k === 'D') stopRepeat('R');
@@ -995,7 +999,7 @@ if (touchControlsEl) {
       e.preventDefault();
       btn.setPointerCapture?.(e.pointerId);
       btn.classList.add('pressed');
-      if (state?.gameOver) { if (canRestartNow()) send({ type: 'restart' }); return; }
+      if (state?.gameOver) { if (canRestartNow()) { if (localGame) startLocalRound(); else send({ type: 'restart' }); } return; }
       if (mySlot < 0) return;
       if (repeat) startRepeat(repeat[0], action, repeat[1]);
       else doMove(action);
@@ -1049,7 +1053,8 @@ function localKeyDown(e) {
   if (!m) return;
   if (!e.code.startsWith('Shift')) e.preventDefault();
   if (e.repeat) return;
-  const [slot, action] = m;
+  const [keySlot, action] = m;
+  const slot = bot ? 0 : keySlot; // with a bot partner, either set of keys steers player 1
   const run = () => { localGame?.act(slot, action); }; // not counted in the health report's moves: those are for online play
   if (action === 'left' || action === 'right') startRepeat(`local${slot}${action}`, action, false, run);
   else if (action === 'down') startRepeat(`local${slot}down`, action, true, run);
@@ -1063,7 +1068,7 @@ function reportLocalRound(what) {
   if (what === 'end') localRoundOpen = false;
   if (!ws || ws.readyState !== 1 || !state) return;
   if (what === 'start') localRoundOpen = true;
-  const msg = { type: 'localRound', what, mode: state.mode };
+  const msg = { type: 'localRound', what, mode: state.mode, kind: bot ? 'bot' : 'local' };
   if (what === 'end') msg.ms = Math.max(0, Date.now() - (localGame?.startedAt || Date.now()));
   ws.send(JSON.stringify(msg));
 }
@@ -1076,7 +1081,26 @@ function startLocalRound(mode) {
 }
 
 let localLeftCode = null; // the online room left behind when local co-op started with a friend in it
+// A computer partner for someone who arrives alone. The online room stays open
+// meanwhile (with the invite controls), and a friend who joins takes over.
+function enterBot() {
+  if (localGame) return;
+  if (state?.playerCount === 2) return; // a friend is already here
+  localLeftCode = null;
+  stopAllRepeats();
+  localGame = createLocalGame({ onChange: applyState });
+  bot = createBot(localGame, { slot: 1 });
+  showPlayMode('bot');
+  document.getElementById('p1You').hidden = true; // the panel itself says "You"
+  document.getElementById('p2You').hidden = true;
+  setRoomMsg('');
+  startLocalRound(LOCAL_MODES.includes(state?.mode) ? state.mode : 'shared');
+  botBtn?.blur();
+  if (isTouchDevice) document.querySelector('.topstats')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
 function enterLocal() {
+  if (bot) leaveLocal(); // from the bot game straight to two people on this keyboard
   if (localGame || isTouchDevice) return;
   if (state?.playerCount === 2) {
     // A friend is in the online room: leave it for a fresh room, so they aren't left with a frozen partner.
@@ -1098,6 +1122,8 @@ function leaveLocal(message = '') {
   if (!localGame) return;
   reportLocalRound('end');
   stopAllRepeats();
+  bot?.stop();
+  bot = null;
   localGame.stop();
   localGame = null;
   showPlayMode(false);
@@ -1122,11 +1148,24 @@ document.addEventListener('visibilitychange', () => {
 
 // The room bar shows the three ways to play while online; a local game only
 // needs its keys and the way back.
-function showPlayMode(local) {
+// mode: false (online), true (two people on this keyboard) or 'bot'.
+function showPlayMode(mode) {
+  const local = mode === true;
   document.body.classList.toggle('local-mode', local);
-  const controls = document.getElementById('onlineControls'), note = document.getElementById('localNote');
+  document.body.classList.toggle('bot-mode', mode === 'bot');
+  const controls = document.getElementById('onlineControls'), note = document.getElementById('localNote'), botNote = document.getElementById('botNote');
   if (controls) controls.hidden = local;
   if (note) note.hidden = !local;
+  if (botNote) botNote.hidden = mode !== 'bot';
+}
+
+const botBtn = document.getElementById('botBtn');
+botBtn?.addEventListener('click', enterBot);
+document.getElementById('botStopBtn')?.addEventListener('click', (e) => { leaveLocal(); e.currentTarget.blur(); });
+// Shown over the waiting screen while nobody else is in the room.
+function updateBotButton() {
+  if (!botBtn) return;
+  botBtn.hidden = !!localGame || !state || state.running || state.playerCount >= 2 || state.players?.some((p) => p.away);
 }
 
 // Phones have no keyboard for two, so that way to play isn't offered there.
@@ -1252,7 +1291,7 @@ function render() {
     overlayOn(ctx, c, 'ALMOST THERE', 'Waiting for your friend to reconnect…');
   }
   else if (!state.running && state.playerCount < 2) {
-    overlayOn(ctx, c, 'Waiting for player 2', isTouchDevice ? 'Tap INVITE A FRIEND to send your link' : 'Invite a friend, or play on the same keyboard');
+    overlayOn(ctx, c, 'Waiting for player 2', 'Invite a friend, or play with a bot');
   }
 
   if (state.mode === 'architect' && state.running && state.silhouette) {
@@ -1492,6 +1531,7 @@ function overlayOn(g, c, title, subtitle, accent = null) {
 }
 
 function updateHUD() {
+  updateBotButton();
   updateShareButton();
   updateColorUi();
   document.getElementById('teamScore').textContent = state?.score ?? 0;
@@ -1515,6 +1555,15 @@ function updateHUD() {
   document.getElementById('p2Score').textContent = state?.players?.[state?.mode === 'duo' ? 0 : 1]?.score ?? 0;
 
   const parts = [];
+  if (state?.local && bot) {
+    parts.push('Playing with a bot.');
+    parts.push(state.gameOver ? (isTouchDevice ? 'Game over — tap the board to restart.' : 'Game over — press R or Enter to restart.')
+      : state.mode === 'duo' ? 'You move and drop the piece; the bot turns it and holds.'
+      : state.mode === 'relay' ? 'You take turns: one piece each.'
+      : isTouchDevice ? 'Use the buttons under the board.' : 'Arrow keys or W A S D to move, Space or Enter to drop.');
+    setStatus(parts.join(' '));
+    return;
+  }
   if (state?.local) {
     parts.push('Two players on this keyboard.');
     parts.push(state.gameOver ? 'Game over — press R or Enter to restart.' : LOCAL_HINTS[state.mode] || LOCAL_HINTS.shared);
@@ -1562,7 +1611,7 @@ function updateShareButton() {
 // A player's name if they gave one: from the server for online games (each
 // browser sends its own), and this browser's own name as a fallback.
 function playerName_(slot) {
-  if (state?.local) return null;
+  if (state?.local) return bot ? (slot === 1 ? 'Bot' : 'You') : null;
   const p = state?.players?.find((q) => q.slot === slot);
   const own = slot === mySlot ? (playerName || '').trim().slice(0, 20) : '';
   return p?.name || own || null;

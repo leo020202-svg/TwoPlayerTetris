@@ -289,9 +289,10 @@ export function createStats({ file, ownHosts, saveMs = 30_000, keepDays = 400, l
 
     // Local co-op rounds (one keyboard, no server game), reported by the page.
     // Counted under their own mode names; never in the best scores.
-    localRound(what, mode, ms) {
+    // kind 'bot': one person playing with the computer partner (counted as bot<mode>).
+    localRound(what, mode, ms, kind) {
       if (!LOCAL_ROUND_MODES.includes(mode)) return;
-      const m = modeCounts(currentDay(), `local${mode}`);
+      const m = modeCounts(currentDay(), `${kind === 'bot' ? 'bot' : 'local'}${mode}`);
       if (what === 'start') add(m, 'rounds');
       else if (what === 'end') { add(m, 'finished'); add(m, 'playMs', Math.max(0, Math.min(MAX_ROUND_MS, Math.round(ms) || 0))); }
       else return;
@@ -384,7 +385,7 @@ function playerSummary(state) {
 }
 
 const hours = (ms) => (ms / 3_600_000).toLocaleString('en-US', { maximumFractionDigits: 1 });
-const MODE_NAMES = { shared: 'Shared', split: 'Split', garbage: 'Garbage', relay: 'Relay', duo: 'Duo Controls', architect: 'Architect', localshared: 'Local co-op: Shared', localsplit: 'Local co-op: Split', localgarbage: 'Local co-op: Garbage', localrelay: 'Local co-op: Relay', localduo: 'Local co-op: Duo Controls', localarchitect: 'Local co-op: Architect' };
+const MODE_NAMES = { shared: 'Shared', split: 'Split', garbage: 'Garbage', relay: 'Relay', duo: 'Duo Controls', architect: 'Architect', localshared: 'Local co-op: Shared', localsplit: 'Local co-op: Split', localgarbage: 'Local co-op: Garbage', localrelay: 'Local co-op: Relay', localduo: 'Local co-op: Duo Controls', localarchitect: 'Local co-op: Architect', botshared: 'With a bot: Shared', botsplit: 'With a bot: Split', botgarbage: 'With a bot: Garbage', botrelay: 'With a bot: Relay', botduo: 'With a bot: Duo Controls', botarchitect: 'With a bot: Architect' };
 
 const sorted = (counts) => Object.entries(counts).sort((a, b) => b[1] - a[1]);
 

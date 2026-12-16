@@ -390,6 +390,11 @@ html, body {
   align-items: start;
 }
 
+/* The board, with the "play with a bot" button over its waiting screen. */
+.board-wrap { position: relative; }
+.board-cta { position: absolute; left: 50%; top: calc(50% + 44px); transform: translateX(-50%); white-space: nowrap; }
+.board-cta[hidden] { display: none; }
+
 #board, #board2 {
   background: #05080f;
   border: 2px solid #1b2747;
@@ -756,7 +761,8 @@ kbd {
   .bottom { grid-template-columns: 1fr; }
   .mode-toggle { flex-wrap: wrap; }
   /* Board first on narrow screens, with the touch pad right under it */
-  #board, #board2 { order: -2; }
+  .board-wrap, #board2 { order: -2; }
+  .board-wrap { justify-self: center; }
   .touch-controls { order: -1; }
   .gameArea > .share-result { order: -1; grid-column: 1 / -1; max-width: 340px; margin: 0 auto; }
   .leaderboard th, .leaderboard td { padding: 8px 6px; }

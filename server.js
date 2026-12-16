@@ -1135,7 +1135,7 @@ wss.on('connection', (ws, req) => {
       const now = Date.now();
       // An end and the next start arrive together, so allow 20 per 10 s (flicking through the modes) rather than one per second.
       ws.localRoundTimes = (ws.localRoundTimes || []).filter((t) => now - t < 10_000);
-      if (!ws.internal && ws.localRoundTimes.length < 20) { ws.localRoundTimes.push(now); stats.localRound(msg.what, msg.mode, msg.ms); }
+      if (!ws.internal && ws.localRoundTimes.length < 20) { ws.localRoundTimes.push(now); stats.localRound(msg.what, msg.mode, msg.ms, msg.kind); }
       return;
     }
     if (msg.type === 'health') {
