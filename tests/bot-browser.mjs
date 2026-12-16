@@ -16,7 +16,7 @@ function drive(screen, steps) {
 }
 const res = (d, label) => d.log.find((x) => x.look === label || x.eval === label)?.result;
 const minCol = (cells) => (cells.length ? Math.min(...cells.map((a) => a[0])) : null);
-const INFO = `JSON.stringify({ btn: !document.getElementById('botBtn').hidden, p2: document.querySelector('#p2Panel .player-name').textContent, p1: document.querySelector('#p1Panel .player-name').textContent, note: !document.getElementById('botNote').hidden, invite: !document.getElementById('onlineControls').hidden, msg: document.getElementById('roomMsg').textContent })`;
+const INFO = `JSON.stringify({ btn: !document.getElementById('botBtn').hidden, p2: document.querySelector('#p2Panel .player-name').textContent, p1: document.querySelector('#p1Panel .player-name').textContent, note: !document.getElementById('botNote').hidden, invite: !document.getElementById('botInvite').closest('[hidden]') && document.getElementById('botCode').textContent.length === 4, msg: document.getElementById('roomMsg').textContent })`;
 
 // ---- laptop ----
 {
