@@ -143,7 +143,7 @@
         <div class="value" id="lines">0</div>
       </div>
       <div class="stat-box highlight">
-        <div class="stat-label">HIGH SCORE</div>
+        <div class="stat-label" id="highScoreLabel">BEST · SHARED</div>
         <div class="value" id="highScore">0</div>
       </div>
     </div>
@@ -245,8 +245,8 @@
 
     <div class="leaderboard-panel">
       <div class="leaderboard-head">
-        <h2>Leaderboard</h2>
-        <span class="leaderboard-sub" id="leaderboardSub">Saved locally on this device</span>
+        <h2>Your best in each mode</h2>
+        <span class="leaderboard-sub" id="leaderboardSub">Saved on this device</span>
         <label class="name-group" for="nameInput"><span class="room-label">YOUR NAME</span>
           <input id="nameInput" name="name" maxlength="20" placeholder="Anonymous" autocomplete="nickname" /></label>
         <button type="button" id="clearLeaderboard" class="btn ghost">CLEAR</button>
@@ -254,11 +254,9 @@
       <table class="leaderboard">
         <thead>
           <tr>
-            <th class="rank" scope="col">#</th>
-            <th scope="col">Name</th>
-            <th class="num" scope="col">Score</th>
-            <th class="num" scope="col">Lines</th>
             <th scope="col">Mode</th>
+            <th class="num" scope="col">Best</th>
+            <th class="num" scope="col">Lines</th>
             <th scope="col">When</th>
           </tr>
         </thead>

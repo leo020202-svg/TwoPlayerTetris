@@ -246,7 +246,7 @@ html, body {
 .leaderboard td.empty { text-align: center; color: #8a94b3; padding: 16px 8px; }
 
 .leaderboard tbody tr:hover { background: rgba(76,207,255,0.04); }
-.leaderboard tbody tr:first-child td { color: #ffd93d; font-weight: 700; }
+.leaderboard tbody tr.current td { color: #ffd93d; font-weight: 700; }
 
 .mode-bar {
   display: flex;

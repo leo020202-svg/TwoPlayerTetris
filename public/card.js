@@ -123,18 +123,27 @@ function drawCard(g, d) {
   g.fillStyle = LABEL;
   spacedCentered(g, 'TEAM SCORE', cx, scoreBase + 46, 800, 26, 3, maxW);
 
-  // the brag, only when it is one: a small outlined tag under the score
+  // the brag, only when it is one: small outlined tags under the score.
+  // Gold for a new record (the same gold as the best-score box in the game).
   const rank = rankText(d);
+  const tags = [];
+  if (d.newBest) tags.push({ text: 'NEW BEST', color: '#ffd93d' });
+  if (rank) tags.push({ text: rank.replace(/ teams$/, '').toUpperCase(), color: WHITE }); // "TOP 38% OF SHARED"
   let below = scoreBase + 46;
-  if (rank) {
-    const tag = rank.replace(/ teams$/, '').toUpperCase(); // "TOP 38% OF SHARED"
+  if (tags.length) {
     g.font = font(800, 24);
-    const tw = [...tag].reduce((a, ch) => a + g.measureText(ch).width + 2, -2) + 36;
+    const widthOf = (t) => [...t].reduce((a, ch) => a + g.measureText(ch).width + 2, -2) + 36;
+    const gapX = 14, total = tags.reduce((a, t) => a + widthOf(t.text), 0) + gapX * (tags.length - 1);
+    let x = cx - total / 2;
     const ty = below + 22;
-    g.strokeStyle = LABEL; g.lineWidth = 2;
-    g.beginPath(); g.roundRect(cx - tw / 2, ty, tw, 42, 21); g.stroke();
-    g.fillStyle = WHITE;
-    spacedCentered(g, tag, cx, ty + 29, 800, 24, 2, maxW);
+    for (const t of tags) {
+      const tw = widthOf(t.text);
+      g.strokeStyle = t.color === WHITE ? LABEL : t.color; g.lineWidth = 2;
+      g.beginPath(); g.roundRect(x, ty, tw, 42, 21); g.stroke();
+      g.fillStyle = t.color;
+      spacedCentered(g, t.text, x + tw / 2, ty + 29, 800, 24, 2, tw);
+      x += tw + gapX;
+    }
     below = ty + 42;
   }
 
@@ -199,6 +208,7 @@ export function resultText(d, url) {
   const first = [`Team score ${num(d.score)}`, `${d.modeLabel || d.mode} mode`, plural(d.lines || 0, 'line')];
   if (d.quads > 0) first.push(plural(d.quads, 'four-line clear'));
   if (d.timeMs > 0) first.push(fmtTime(d.timeMs));
+  if (d.newBest) first.push('a new best for us');
   const rank = rankText(d);
   if (rank) first.push(rank.charAt(0).toLowerCase() + rank.slice(1));
   const second = t.duo

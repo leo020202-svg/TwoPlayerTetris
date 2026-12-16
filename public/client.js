@@ -79,7 +79,6 @@ let lastArchitectWinAt = 0;
 let architectCelebrateUntil = 0;
 let lastArchitectResetAt = 0;
 let architectResetUntil = 0;
-let highScore = Number(localStorage.getItem('tetrisHighScore') || 0);
 
 let myPredicted = null;
 let myPid = null; // the server's number for the piece myPredicted stands for
@@ -152,14 +151,53 @@ nameInput?.addEventListener('input', () => {
   nameTimer = setTimeout(sendName, 400);
 });
 clearLeaderboardBtn?.addEventListener('click', () => {
-  if (!confirm('Clear all saved leaderboard scores? This cannot be undone.')) return;
+  if (!confirm('Clear your best scores on this device? This cannot be undone.')) return;
   localStorage.removeItem(LEADERBOARD_KEY);
-  renderLeaderboard();
+  try { localStorage.removeItem(BEST_KEY); } catch {}
+  bests = {};
+  renderBests();
+  updateHUD();
 });
 
+// ---- best score in each mode, kept in this browser ----
+// Modes differ a lot in how many points they give, so one high score for all
+// of them would always be a Shared score. Architect has no game over and its
+// points come from bonuses, so it keeps the highest level reached instead.
+const BEST_KEY = 'tptBestByMode';
+const MODE_ORDER = ['shared', 'split', 'garbage', 'relay', 'duo', 'architect'];
+function readBests() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(BEST_KEY) || 'null');
+    if (saved && typeof saved === 'object') return saved;
+  } catch {}
+  // First time: rebuild the records from the saved list of finished games.
+  const rebuilt = {};
+  for (const e of readLeaderboard()) {
+    if (!e || !MODE_LABELS[e.mode] || e.mode === 'architect' || !(e.score > 0)) continue;
+    if (!rebuilt[e.mode] || e.score > rebuilt[e.mode].score) rebuilt[e.mode] = { score: e.score, lines: e.lines || 0, ts: e.ts || Date.now() };
+  }
+  try { localStorage.setItem(BEST_KEY, JSON.stringify(rebuilt)); } catch {}
+  return rebuilt;
+}
+let bests = readBests();
+function saveBests() { try { localStorage.setItem(BEST_KEY, JSON.stringify(bests)); } catch {} }
+function bestScore(mode) { return bests[mode]?.score || 0; }
+function bestLevel() { return bests.architect?.level || 0; }
+// The record as it stood when the current round began, to spot a new best.
+let roundBestMode = null;
+let roundBestBefore = 0;
+let roundIsNewBest = false;
+let bestTableMode = null;
+
+function newBestLine() {
+  if (!roundIsNewBest || !state || state.mode === 'architect') return null;
+  const label = MODE_LABELS[state.mode] || state.mode;
+  return roundBestBefore > 0 ? `New best in ${label}` : `Your first ${label} score`;
+}
+
 setCanvasSize(canvas1, BLOCK);
-document.getElementById('highScore').textContent = highScore;
-renderLeaderboard();
+document.getElementById('highScore').textContent = bestScore('shared');
+renderBests();
 buildColorSwatches();
 
 function buildColorSwatches() {
@@ -433,9 +471,22 @@ function applyState(msg) {
       lastArchitectResetAt = state.architectResetAt;
       architectResetUntil = performance.now() + 1800;
     }
-    if (state.score > highScore) {
-      highScore = state.score;
-      localStorage.setItem('tetrisHighScore', String(highScore));
+    // per-mode records: note the record at the start of each round, then keep
+    // the record up to date as the score climbs
+    if (state.running && (!lastWasRunning || state.mode !== roundBestMode)) {
+      roundBestMode = state.mode;
+      roundBestBefore = state.mode === 'architect' ? bestLevel() : bestScore(state.mode);
+      roundIsNewBest = false;
+    }
+    if (state.mode === 'architect') {
+      const lvl = state.architectLevel || 1;
+      if (state.running && lvl > bestLevel()) { bests.architect = { level: lvl, ts: Date.now() }; saveBests(); renderBests(); }
+    } else if (MODE_LABELS[state.mode] && state.score > 0) {
+      if (state.score > bestScore(state.mode)) {
+        bests[state.mode] = { score: state.score, lines: state.lines || 0, ts: Date.now() };
+        saveBests(); renderBests();
+      }
+      if (state.mode === roundBestMode && state.score > roundBestBefore) roundIsNewBest = true;
     }
     if (state.gameOver && !lastWasGameOver) {
       gameOverAt = Date.now();
@@ -1195,7 +1246,7 @@ function render() {
   }
   else if (state.gameOver) {
     overlayOn(ctx, c, 'GAME OVER', isTouchDevice ? 'Tap to restart'
-      : canShareResult() ? 'R to restart  ·  S to share the result' : 'Press R or Enter to restart');
+      : canShareResult() ? 'R to restart  ·  S to share the result' : 'Press R or Enter to restart', newBestLine());
   }
   else if (!state.running && friendAway) {
     overlayOn(ctx, c, 'ALMOST THERE', 'Waiting for your friend to reconnect…');
@@ -1422,7 +1473,7 @@ function drawArchitectCelebration(g, c, level) {
   g.restore();
 }
 
-function overlayOn(g, c, title, subtitle) {
+function overlayOn(g, c, title, subtitle, accent = null) {
   g.fillStyle = 'rgba(0,0,0,0.7)';
   g.fillRect(0, 0, c.width, c.height);
   g.fillStyle = '#fff';
@@ -1432,6 +1483,12 @@ function overlayOn(g, c, title, subtitle) {
   g.font = '14px ui-sans-serif, system-ui, sans-serif';
   g.fillStyle = '#cfd4e6';
   g.fillText(subtitle, c.width / 2, c.height / 2 + 16);
+  if (accent) {
+    // a new record: the same gold as the best-score box
+    g.font = 'bold 16px ui-sans-serif, system-ui, sans-serif';
+    g.fillStyle = '#ffd93d';
+    g.fillText(accent, c.width / 2, c.height / 2 + 46);
+  }
 }
 
 function updateHUD() {
@@ -1440,7 +1497,16 @@ function updateHUD() {
   document.getElementById('teamScore').textContent = state?.score ?? 0;
   document.getElementById('lines').textContent = state?.lines ?? 0;
   document.getElementById('level').textContent = state?.level ?? 1;
-  document.getElementById('highScore').textContent = highScore;
+  const mode = MODE_LABELS[state?.mode] ? state.mode : 'shared';
+  if (mode !== bestTableMode) { bestTableMode = mode; renderBests(); } // gold row follows the mode
+  const bestLabelEl = document.getElementById('highScoreLabel');
+  if (mode === 'architect') {
+    if (bestLabelEl) bestLabelEl.textContent = 'BEST LEVEL';
+    document.getElementById('highScore').textContent = Math.max(1, bestLevel());
+  } else {
+    if (bestLabelEl) bestLabelEl.textContent = `BEST · ${MODE_LABELS[mode].toUpperCase()}`;
+    document.getElementById('highScore').textContent = bestScore(mode);
+  }
   for (const slot of [0, 1]) {
     const el = document.querySelector(`#p${slot + 1}Panel .player-name`);
     if (el) el.textContent = playerLabel(slot);
@@ -1518,6 +1584,7 @@ function resultData() {
     level: state.level || 1,
     quads: state.quads || 0,
     rank: typeof state.result?.rank === 'number' ? state.result.rank : null,
+    newBest: roundIsNewBest && roundBestBefore > 0 && state.mode !== 'architect',
     timeMs: roundStartAt && gameOverAt > roundStartAt ? gameOverAt - roundStartAt : 0,
     players,
   };
@@ -1572,7 +1639,7 @@ function saveScoreEntry() {
   list.sort((a, b) => b.score - a.score);
   const trimmed = list.slice(0, MAX_LEADERBOARD);
   try { localStorage.setItem(LEADERBOARD_KEY, JSON.stringify(trimmed)); } catch {}
-  renderLeaderboard();
+  renderBests();
 }
 
 function readLeaderboard() {
@@ -1580,26 +1647,20 @@ function readLeaderboard() {
   catch { return []; }
 }
 
-function renderLeaderboard() {
+// "Your best in each mode": one row per mode, the current mode in gold.
+function renderBests() {
   if (!leaderboardBody) return;
-  const list = readLeaderboard();
   leaderboardBody.innerHTML = '';
-  if (list.length === 0) {
-    const tr = document.createElement('tr');
-    tr.innerHTML = '<td colspan="6" class="empty">No scores yet. Finish a game and yours will appear here.</td>';
-    leaderboardBody.appendChild(tr);
-    return;
-  }
-  list.slice(0, 20).forEach((e, i) => {
+  for (const mode of MODE_ORDER) {
+    const b = bests[mode];
     const row = document.createElement('tr');
-    const rank = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : (i + 1);
+    if (mode === (state?.mode || 'shared')) row.className = 'current';
+    const best = mode === 'architect' ? (b?.level ? `Level ${b.level}` : '—') : (b?.score ? b.score.toLocaleString('en-US') : '—');
     const cells = [
-      ['rank', rank],
-      ['name', e.name],
-      ['num', e.score],
-      ['num', e.lines],
-      ['', MODE_LABELS[e.mode] || e.mode],
-      ['when', formatRelative(e.ts)],
+      ['', MODE_LABELS[mode]],
+      ['num', best],
+      ['num', mode === 'architect' || !b?.score ? '' : (b.lines || 0)],
+      ['when', b?.ts ? formatRelative(b.ts) : ''],
     ];
     for (const [cls, val] of cells) {
       const td = document.createElement('td');
@@ -1608,7 +1669,7 @@ function renderLeaderboard() {
       row.appendChild(td);
     }
     leaderboardBody.appendChild(row);
-  });
+  }
 }
 
 function formatRelative(ts) {
