@@ -241,7 +241,10 @@ class Page {
     while (Date.now() < until) {
       const st = this.state;
       if (!st) { await sleep(200); continue; }
-      if (this.pending && Date.now() - this.pending.at > 6000 + this.ping * 3) { if (st.running && !st.paused) this.stat(this.pending.mode).dropsUnconfirmed++; this.pending = null; }
+      // Relay: my drop is confirmed for the test when my NEXT piece arrives, which only happens after the
+      // partner has placed theirs. If the turn has passed to them, my drop did land: keep waiting (up to 30 s).
+      const relayWaiting = this.pending && this.pending.mode === 'relay' && st.mode === 'relay' && st.activeSlot !== this.slot && Date.now() - this.pending.at < 30000;
+      if (this.pending && !relayWaiting && Date.now() - this.pending.at > 6000 + this.ping * 3) { if (st.running && !st.paused) { this.stat(this.pending.mode).dropsUnconfirmed++; problem('drop never confirmed', `${this.name} ${this.pending.mode} ping ${this.ping}: my slot ${this.slot}, turn of slot ${st.activeSlot}, piece number then ${this.pending.pid} now ${st.players[this.pending.ownerSlot]?.pid}, mode now ${st.mode}, my piece ${JSON.stringify(st.players[this.pending.ownerSlot]?.piece)}, other piece ${JSON.stringify(st.players[1 - this.pending.ownerSlot]?.piece)}`); } this.pending = null; }
       if (st.gameOver) { await sleep(1700); await this.tap('r'); await sleep(400 + this.ping); continue; }
       if (!st.running || st.paused || this.cut) { await sleep(200); continue; }
       const r = rnd(100);
