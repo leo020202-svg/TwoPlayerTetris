@@ -46,7 +46,8 @@ const INFO = `JSON.stringify({ btn: !document.getElementById('botBtn').hidden, p
   const d = drive('390x844m', [{ wait: 400 }, { touch: '#botBtn' }, { wait: 800 }, { look: 'start' }, { touch: '[data-action=left]', times: 2 }, { wait: 150 }, { look: 'moved' },
     { touch: '[data-action=drop]' }, { wait: 300 }, { look: 'dropped' }, { wait: 4000 }, { look: 'later' }]);
   const s = res(d, 'start'), m = res(d, 'moved'), dr = res(d, 'dropped'), later = res(d, 'later');
-  ok(s && s.p1Falling.length >= 3 && !s.pageWiderThanScreen, 'phone: the button starts a bot game', s?.status);
+  // (the bot may already be sliding its piece across yours: where they overlap only one shows)
+ok(s && /Playing with a bot/.test(s.status) && s.p1Falling.length + s.p2Falling.length >= 6 && !s.pageWiderThanScreen, 'phone: the button starts a bot game', `${s?.status} cells ${s?.p1Falling.length}+${s?.p2Falling.length}`);
   ok(m && minCol(m.p1Falling) === minCol(s.p1Falling) - 2, 'phone: the on-screen buttons move your piece');
   // more blocks on the board, or a row already cleared (the two first pieces each can fill the bottom row)
   ok(dr && dr.lockedCount >= 4 && (later.lockedCount > dr.lockedCount || Number(later.lines) > Number(dr.lines)), 'phone: drop lands your piece and the bot keeps playing', `${dr?.lockedCount} -> ${later?.lockedCount}, lines ${dr?.lines} -> ${later?.lines}`);
