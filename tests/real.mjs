@@ -195,6 +195,8 @@ class Page {
     if (!pd) return;
     // A drop pressed just as the game paused is ignored by the server on purpose: not a landing to compare.
     if (m.paused) { this.stat(pd.mode).dropsSkipped++; this.pending = null; return; }
+    // The mode changed before the drop could be compared (in Duo only slot 0 ever gets a new piece number).
+    if (m.mode !== pd.mode) { this.stat(pd.mode).dropsSkipped++; this.pending = null; return; }
     const owner = m.players[pd.ownerSlot];
     if (!owner || owner.pid === pd.pid) return;
     this.pending = null;
