@@ -122,6 +122,7 @@ export function createLocalGame({ onChange = () => {}, random = Math.random, tim
       p.score += pts;
       g.score += pts;
       g.lines += cleared;
+      if (cleared === 4) g.quads = (g.quads || 0) + 1;
       const newLevel = 1 + Math.floor(g.lines / 10);
       if (newLevel !== g.level) { g.level = newLevel; restartTick(); }
       g.clearAnim = Date.now();
@@ -154,7 +155,7 @@ export function createLocalGame({ onChange = () => {}, random = Math.random, tim
         away: false, lastSeq: 0, color: p.color,
       })),
       running: g.running, paused: false, gameOver: g.gameOver,
-      score: g.score, lines: g.lines, level: g.level, playerCount: 2,
+      score: g.score, lines: g.lines, quads: g.quads || 0, level: g.level, playerCount: 2,
       clearAnim: g.clearAnim, tickMs: tickMs(),
       nextGarbageAt: null, activeSlot: null, silhouette: null, silhouetteProgress: null,
       architectLevel: null, architectWinAt: null, architectResetAt: null,
@@ -167,7 +168,7 @@ export function createLocalGame({ onChange = () => {}, random = Math.random, tim
 
     start(mode = g.mode) {
       g.mode = LOCAL_MODES.includes(mode) ? mode : 'shared';
-      Object.assign(g, { board: emptyBoard(), running: true, gameOver: false, score: 0, lines: 0, level: 1, clearAnim: 0, startedAt: Date.now() });
+      Object.assign(g, { board: emptyBoard(), running: true, gameOver: false, score: 0, lines: 0, quads: 0, level: 1, clearAnim: 0, startedAt: Date.now() });
       for (const p of g.players) Object.assign(p, { bag: shuffle(TYPES), queue: [], hold: null, holdUsed: false, score: 0, piece: null });
       for (let slot = 0; slot < 2 && g.running; slot++) g.players[slot].piece = spawn(slot);
       restartTick();

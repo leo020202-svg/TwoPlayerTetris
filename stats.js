@@ -115,6 +115,7 @@ export function createStats({ file, ownHosts, saveMs = 30_000, keepDays = 400, l
   const state = load() || { version: VERSION, since: new Date().toISOString(), days: {}, current: null };
   state.best ??= {};    // mode -> { score, lines, level, date }
   state.players ??= {}; // hash of the browser's random player ID -> { first, last } day
+  state.endScores ??= {}; // mode -> team scores of recent rounds that ended in game over (for "Top X% of teams")
   let visitorHashes = new Set(state.current?.date === today() ? state.current.hashes || [] : []);
   rollover();
   setInterval(save, saveMs).unref();
@@ -254,7 +255,25 @@ export function createStats({ file, ownHosts, saveMs = 30_000, keepDays = 400, l
       dirty = true;
     },
 
-    roundFinished({ mode, score, lines, level, ms }) {
+    // How a team score compares with recent rounds in the same mode that also
+    // ended in game over: the share of them that scored less. Null until
+    // there are enough rounds to say anything.
+    rank(mode, score) {
+      const list = state.endScores[mode];
+      const min = Number(process.env.RANK_MIN_ROUNDS ?? 30);
+      if (!Array.isArray(list) || list.length === 0 || list.length < min || typeof score !== 'number') return null;
+      let below = 0;
+      for (const s of list) if (s < score) below++;
+      return { share: below / list.length, rounds: list.length };
+    },
+
+    roundFinished({ mode, score, lines, level, ms, gameOver = false }) {
+      // keep the last 3000 game-over scores per mode for the ranking
+      if (gameOver && okMode(mode) && mode !== 'architect' && Number.isFinite(score) && score >= 0) {
+        const list = (state.endScores[mode] ??= []);
+        list.push(score);
+        if (list.length > 3000) list.splice(0, list.length - 3000);
+      }
       const day = currentDay();
       add(day, 'roundsFinished');
       const played = Math.max(0, Math.min(MAX_ROUND_MS, Math.round(ms) || 0));
