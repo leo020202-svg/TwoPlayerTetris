@@ -52,6 +52,15 @@ const INFO = `JSON.stringify({ btn: !document.getElementById('botBtn').hidden, p
   ok(b.mine === 3 && b.bots >= 1 && b.invites === 1, 'stats: pieces counted for both sides, and the invite after playing', `you ${b.mine}, bot ${b.bots}, invites ${b.invites}`);
 }
 
+// ---- how people play: an online round with a friend, then the page's report ----
+{
+  const d = drive('1366x768', [{ wait: 400 }, { click: '#copyCode' }, { join: true }, { wait: 1500 }, { tap: 'ArrowLeft' }, { tap: 'ArrowRight' }, { wait: 300 },
+    { eval: `(Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }), document.dispatchEvent(new Event('visibilitychange')), 1)` }, { wait: 600 },
+    { eval: `fetch('/stats?key=drive&format=json').then((r) => r.json()).then((j) => JSON.stringify(Object.values(j.days).at(-1).play))` }]);
+  let pl = {}; try { pl = JSON.parse(d.log.find((x) => (x.eval || '').startsWith('fetch'))?.result || '{}') || {}; } catch {}
+  ok(pl.invites === 1 && pl.keysMoves >= 2 && pl.screens?.['computer 1280-1599'] === 1 && Object.values(pl.firstMove || {}).reduce((a, b) => a + b, 0) === 1, 'stats: invite press, keyboard moves, screen width and time to first move reach the server', JSON.stringify(pl));
+}
+
 // ---- phone ----
 {
   const d = drive('390x844m', [{ wait: 400 }, { touch: '#botBtn' }, { wait: 800 }, { look: 'start' }, { touch: '[data-action=left]', times: 2 }, { wait: 150 }, { look: 'moved' },

@@ -52,6 +52,13 @@ A.send(JSON.stringify({ type: 'botEvent', what: 'invite' }));
 await sleep(300);
 B.close(); await sleep(1500);
 
+// how people play: someone alone who leaves, a card-link visit (person and bot), health extras
+const L = await client({ p: 'c'.repeat(32) }); await sleep(200); L.close(); await sleep(300);
+await fetch(`http://localhost:${PORT}/r`, { ...UA, redirect: 'manual' });
+await fetch(`http://localhost:${PORT}/r`, { headers: { 'User-Agent': 'facebookexternalhit/1.1' }, redirect: 'manual' });
+const H = await client({ p: 'd'.repeat(32) }); await sleep(200);
+H.send(JSON.stringify({ type: 'health', moves: 3, invites: 2, inviteShare: 1, shareSheet: 1, shareDownload: 1, keysMoves: 40, touchMoves: 10, screen: '1280-1599', firstMoves: [1500, 7000, 'x'] }));
+await sleep(200); H.close(); await sleep(300);
 const json = await (await fetch(`http://localhost:${PORT}/stats?key=testkey&format=json`, UA)).json();
 const html = await (await fetch(`http://localhost:${PORT}/stats?key=testkey`, UA)).text();
 const d = Object.values(json.days).at(-1);
@@ -62,13 +69,22 @@ say('sources: campaign tag and invite link', d.gameSources['utm:x'] === 1 && d.g
 say('modes: split picked once, rounds per mode', d.modes.split?.picked === 1 && d.modes.split?.rounds === 1 && d.modes.shared?.rounds >= 2, JSON.stringify(d.modes));
 say('local rounds under their own name, wrong mode refused, not in best scores', d.modes.localshared?.rounds === 1 && d.modes.localshared?.finished === 1 && d.modes.localshared?.playMs === 5000 && !d.modes.localtennis && !json.best.localshared, JSON.stringify(d.modes.localshared));
 const hc = d.health?.computer, hp = d.health?.phone;
-say('health: 50 reports in a row count as one, numbers capped', hc?.reports === 1 && hc.errors === 100 && hc.moves === 20000 && hc.corrections === 2 && hc.pings === 2, JSON.stringify(hc));
+say('health: 50 reports in a row count as one, numbers capped', hc?.reports === 2 && hc.errors === 100 && hc.moves === 20003 /* + the later 'how people play' report */ && hc.corrections === 2 && hc.pings === 2, JSON.stringify(hc));
 say('health: phone kept apart, slow ping in its bucket', hp?.reports === 1 && hp.moves === 10 && hp.pingBuckets['400+'] === 1, JSON.stringify(hp));
 say('report page: all sections, no NaN / undefined, error text escaped', ['Players and play time', 'Best scores by mode', 'Friend joined, by source', 'Modes (counting', "How the game runs on players' devices", 'Local co-op: Shared'].every((t) => html.includes(t)) && !/NaN|undefined/.test(html) && html.includes('boom &lt;b&gt;') && !html.includes('boom <b>'));
 await sleep(700);
 const b = d.bot;
 say('bot games: presses, games, how they ended, score and pieces', b && b.clicks === 1 && b.invites === 1 && b.games === 2 && b.playMs === 90000 && b.score === 1200 && b.lines === 9 && b.mine === 24 && b.bots === 28 && b.ends.gameover === 1 && b.ends.restart === 1 && d.modes.botduo?.rounds === 1, JSON.stringify(b));
 say('report page shows the bot table', html.includes('Games with the bot') && html.includes('Game over 1') && html.includes('46%'));
+const pl = d.play || {};
+const sum = (o) => Object.values(o || {}).reduce((a, b) => a + b, 0);
+say('alone: two waited and found a partner, two left alone', sum(pl.lone_paired) === 2 && sum(pl.lone_left) >= 2 && !pl.lone_leftAfterBot, JSON.stringify({ paired: pl.lone_paired, left: pl.lone_left }));
+say('a pair split up after its rounds', pl.pairs === 1 && sum(pl.pairRounds) === 1, JSON.stringify({ pairs: pl.pairs, rounds: pl.pairRounds }));
+say('online round endings and game-over levels per mode', pl.ends?.shared?.gameover >= 1 && pl.ends?.shared?.mode === 1 && pl.ends?.split?.left === 1 && sum(pl.levels?.shared) >= 1, JSON.stringify({ ends: pl.ends, levels: pl.levels }));
+say('rounds by hour', sum(pl.hours) === d.rounds, JSON.stringify(pl.hours));
+say('card link visits: people only', pl.cardVisits === 1);
+say('invites, shares, keys and taps, screens, first moves', pl.invites === 2 && pl.inviteShare === 1 && pl.shareSheet === 1 && pl.shareDownload === 1 && pl.keysMoves === 40 && pl.touchMoves === 10 && pl.screens?.['computer 1280-1599'] === 1 && pl.firstMove?.['<2 s'] === 1 && pl.firstMove?.['5-10 s'] === 1, JSON.stringify(pl));
+say('report page shows how people play', html.includes('How people play') && html.includes('Rounds a pair played') && html.includes('Level reached at game over') && !/NaN|undefined/.test(html));
 say('saved to disk', fs.existsSync(path.join(dir, 'stats.json')) && JSON.parse(fs.readFileSync(path.join(dir, 'stats.json'), 'utf8')).version === 2);
 A.close(); srv.kill();
 const errs = log.split('\n').filter((l) => / ERR |uncaught|stats: /i.test(l));

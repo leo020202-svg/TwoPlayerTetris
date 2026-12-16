@@ -363,6 +363,7 @@ const server = http.createServer((req, res) => {
 
   // Short link on shared result cards, so the post doesn't show a tracking tag.
   if (pathname === '/r') {
+    stats.cardVisit(req); // someone opened the link on a shared result card
     res.writeHead(302, { ...SECURITY_HEADERS, Location: '/?utm_source=result_card', 'Cache-Control': 'no-store' });
     res.end();
     logLine(`http 302 ${req.method} ${pathname} ip=${ip}`);
@@ -457,6 +458,9 @@ function resumeRoom(room) {
 }
 
 function leaveRoom(room, playerId) {
+  // Leaving the site without ever having a partner: how long did they wait?
+  const p = room.players[playerId];
+  if (p?.aloneSince) stats.lone('left', Date.now() - p.aloneSince, !!p.playedBot);
   removePlayerFromRoom(room, playerId);
   if (room.order.length) resumeRoom(room);
   deleteRoomIfEmpty(room);
@@ -586,7 +590,8 @@ function endGameIfNeeded(room) {
 // A round ended (game over, a player left, mode changed): record its length and
 // score once. Time counts only up to 30 s after the last move, so two idle tabs
 // don't log hours.
-function finishRound(room) {
+// reason: gameover | mode | left | restart
+function finishRound(room, reason = 'restart') {
   if (!room.roundOpen) return;
   room.roundOpen = false;
   // Rank a finished game against other teams before it is added to the list.
@@ -596,7 +601,7 @@ function finishRound(room) {
   }
   if (room.roundInternal) return;
   const end = Math.min(Date.now(), (room.lastInputAt || room.roundStart) + 30_000);
-  stats.roundFinished({ mode: room.mode, score: room.score, lines: room.lines, level: room.level, ms: end - room.roundStart, gameOver: !!room.gameOver });
+  stats.roundFinished({ mode: room.mode, score: room.score, lines: room.lines, level: room.level, ms: end - room.roundStart, gameOver: !!room.gameOver, reason: room.gameOver ? 'gameover' : reason });
 }
 
 function architectReset(room) {
@@ -971,7 +976,7 @@ function startGame(room) {
   room.roundOpen = true;
   room.roundStart = room.lastInputAt = Date.now();
   room.roundInternal = roomIsInternal(room);
-  if (!room.roundInternal) stats.roundStarted(room.order.map((id) => room.sockets[id]?.playerKey), room.mode);
+  if (!room.roundInternal) { stats.roundStarted(room.order.map((id) => room.sockets[id]?.playerKey), room.mode); room.pairRounds = (room.pairRounds || 0) + 1; }
   logRoom(room, `game started mode=${room.mode} players=${room.order.length} silhouette=${room.silhouette?.name || '-'} tickMs=${tickSpeedMs(room)}`);
   broadcast(room);
 }
@@ -984,7 +989,7 @@ function roomIsInternal(room) {
 function stopGame(room) {
   clearRoomTimers(room);
   room.running = false;
-  finishRound(room);
+  finishRound(room, 'left');
 }
 
 function addPlayerToRoom(room, ws, playerId) {
@@ -1010,6 +1015,11 @@ function removePlayerFromRoom(room, playerId) {
   delete room.players[playerId];
   delete room.sockets[playerId];
   room.order = room.order.filter(x => x !== playerId);
+  // The pair broke up: how many rounds did they play together in this visit?
+  if (room.order.length === 1 && room.pairStart) {
+    if (!room.pairInternal) stats.pairEnded(room.pairRounds || 0, Date.now() - room.pairStart);
+    room.pairStart = 0; room.pairRounds = 0;
+  }
   if (room.order.length < 2) {
     stopGame(room);
     room.paused = false;
@@ -1029,7 +1039,7 @@ function setRoomMode(room, mode) {
   }
   if (room.mode === mode) return;
   logRoom(room, `mode changed ${room.mode} -> ${mode}`);
-  finishRound(room); // the round being left counts under its own mode
+  finishRound(room, 'mode'); // the round being left counts under its own mode
   room.mode = mode;
   if (!roomIsInternal(room)) stats.modePicked(mode);
   if (room.order.length === 2) {
@@ -1115,6 +1125,7 @@ wss.on('connection', (ws, req) => {
     stats.gameLoad(req, ws.connectIp, ws.internal, ws.source);
     const room = createRoom();
     addPlayerToRoom(room, ws, playerId);
+    if (!ws.internal) room.players[playerId].aloneSince = Date.now();
     sendWelcome(ws, room, playerId);
     logLine(`player=${playerId} connected ip=${ws.connectIp} room=${room.code} slot=0`);
     broadcast(room);
@@ -1135,6 +1146,7 @@ wss.on('connection', (ws, req) => {
       const now = Date.now();
       // An end and the next start arrive together, so allow 20 per 10 s (flicking through the modes) rather than one per second.
       ws.localRoundTimes = (ws.localRoundTimes || []).filter((t) => now - t < 10_000);
+      { const r = rooms.get(ws.roomCode); if (msg.kind === 'bot' && r?.players[playerId]) r.players[playerId].playedBot = true; }
       if (!ws.internal && ws.localRoundTimes.length < 20) { ws.localRoundTimes.push(now); stats.localRound(msg.what, msg.mode, msg.ms, msg.kind, msg); }
       return;
     }
@@ -1174,10 +1186,21 @@ wss.on('connection', (ws, req) => {
         sendError(ws, 'Room is full'); return;
       }
       const oldCode = currentRoom.code;
+      const before = currentRoom.players[playerId];
       removePlayerFromRoom(currentRoom, playerId);
       broadcast(currentRoom);
       deleteRoomIfEmpty(currentRoom);
       addPlayerToRoom(targetRoom, ws, playerId);
+      Object.assign(targetRoom.players[playerId], { aloneSince: before?.aloneSince || 0, playedBot: before?.playedBot });
+      if (targetRoom.order.length === 2) {
+        // Both now have a partner: how long had each of them been alone?
+        for (const id of targetRoom.order) {
+          const q = targetRoom.players[id];
+          if (q.aloneSince) stats.lone('paired', Date.now() - q.aloneSince, !!q.playedBot);
+          q.aloneSince = 0;
+        }
+        targetRoom.pairStart = Date.now(); targetRoom.pairRounds = 0; targetRoom.pairInternal = roomIsInternal(targetRoom);
+      }
       sendWelcome(ws, targetRoom, playerId);
       if (targetRoom.order.length === 2 && !roomIsInternal(targetRoom)) stats.friendJoined(ws.source);
       logLine(`player=${playerId} joined room=${targetRoom.code} slot=${targetRoom.order.indexOf(playerId)} (left room=${oldCode})`);
@@ -1191,11 +1214,13 @@ wss.on('connection', (ws, req) => {
 
     if (msg.type === 'newRoom') {
       const oldCode = currentRoom.code;
+      const before = currentRoom.players[playerId];
       removePlayerFromRoom(currentRoom, playerId);
       broadcast(currentRoom);
       deleteRoomIfEmpty(currentRoom);
       const fresh = createRoom();
       addPlayerToRoom(fresh, ws, playerId);
+      Object.assign(fresh.players[playerId], { aloneSince: before?.aloneSince || 0, playedBot: before?.playedBot });
       sendWelcome(ws, fresh, playerId);
       logLine(`player=${playerId} newRoom room=${fresh.code} (left room=${oldCode})`);
       broadcast(fresh);

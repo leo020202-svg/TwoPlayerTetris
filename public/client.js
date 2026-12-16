@@ -310,7 +310,11 @@ let serverState = null; // the online room's latest state, kept while local co-o
 
 // ---- health report: how the game runs on this device (no personal data) ----
 // Counts since the last report; sent to the server every minute while connected.
-const health = { errors: 0, errorMsgs: [], corrections: 0, moves: 0, reconnects: 0, longTasks: 0, pings: [] };
+const health = { errors: 0, errorMsgs: [], corrections: 0, moves: 0, reconnects: 0, longTasks: 0, pings: [],
+  // how people play: invite and share presses, keyboard or buttons, time to the first move
+  invites: 0, inviteShare: 0, shareSheet: 0, shareDownload: 0, keysMoves: 0, touchMoves: 0, firstMoves: [] };
+let screenSent = false;
+let firstMoveFrom = 0; // when the current round with a friend started, until the first move
 function noteError(msg) {
   health.errors++;
   const m = String(msg || 'unknown').replace(/https?:\/\/\S+/g, '').slice(0, 120);
@@ -329,10 +333,19 @@ function sendHealth() {
   if (Date.now() - lastHealthSent < 31_000) return; // keep counting; it goes with the next one
   lastHealthSent = Date.now();
   const h = health;
-  if (!h.errors && !h.corrections && !h.moves && !h.reconnects && !h.longTasks && !h.pings.length) return;
+  if (!h.errors && !h.corrections && !h.moves && !h.reconnects && !h.longTasks && !h.pings.length && !h.invites && !h.shareSheet && !h.shareDownload && !h.keysMoves && !h.touchMoves && !h.firstMoves.length && screenSent) return;
   ws.send(JSON.stringify({ type: 'health', errors: h.errors, errorMsgs: h.errorMsgs, corrections: h.corrections, moves: h.moves,
-    reconnects: h.reconnects, longTasks: h.longTasks, pings: h.pings.slice(0, 20), touch: isTouchDevice }));
-  Object.assign(h, { errors: 0, errorMsgs: [], corrections: 0, moves: 0, reconnects: 0, longTasks: 0, pings: [] });
+    reconnects: h.reconnects, longTasks: h.longTasks, pings: h.pings.slice(0, 20), touch: isTouchDevice,
+    invites: h.invites, inviteShare: h.inviteShare, shareSheet: h.shareSheet, shareDownload: h.shareDownload,
+    keysMoves: h.keysMoves, touchMoves: h.touchMoves, firstMoves: h.firstMoves.slice(0, 5),
+    screen: screenSent ? undefined : screenBucket() }));
+  screenSent = true;
+  Object.assign(h, { errors: 0, errorMsgs: [], corrections: 0, moves: 0, reconnects: 0, longTasks: 0, pings: [],
+    invites: 0, inviteShare: 0, shareSheet: 0, shareDownload: 0, keysMoves: 0, touchMoves: 0, firstMoves: [] });
+}
+function screenBucket() {
+  const w = window.innerWidth;
+  return w < 400 ? '<400' : w < 768 ? '400-767' : w < 1280 ? '768-1279' : w < 1600 ? '1280-1599' : '1600+';
 }
 setInterval(sendHealth, 60_000); // the server takes at most one every 30 s per connection
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') sendHealth(); });
@@ -509,6 +522,7 @@ function applyState(msg) {
       document.querySelector('.topstats')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
     if ((state.running && !lastWasRunning) || state.mode !== roundMode) { roundStartAt = Date.now(); roundMode = state.mode; }
+    if (state.running && !lastWasRunning && !state.local && state.playerCount === 2) firstMoveFrom = Date.now();
     lastWasRunning = !!state.running;
     countBotPieces(state);
     if (state.local && state.gameOver) reportLocalRound('end', 'gameover');
@@ -725,10 +739,12 @@ function send(payload) {
 // friend straight into this room.
 copyBtn.addEventListener('click', async () => {
   if (botPlayedHere) sendBotEvent('invite'); // inviting a friend during or after a bot game
+  health.invites++;
   if (!/^[A-Z2-9]{4}$/.test(myCode)) return;
   const link = inviteLink(myCode);
   if (isTouchDevice && navigator.share) {
     try {
+      health.inviteShare++;
       await navigator.share({ title: 'Two Player Tetris', text: `Play co-op with me, room ${myCode}:`, url: link });
       return;
     } catch (err) {
@@ -882,6 +898,7 @@ function attemptLocalHardDrop() {
 }
 
 function doMove(action) {
+  if (firstMoveFrom && !localGame) { if (health.firstMoves.length < 5) health.firstMoves.push(Date.now() - firstMoveFrom); firstMoveFrom = 0; }
   // Playing with a bot (also on phones): the buttons steer player 1 of the local game.
   if (localGame) { if (bot) localGame.act(0, action); return; }
   if (!isDuoActionAllowed(action)) return;
@@ -947,7 +964,7 @@ document.addEventListener('keydown', (e) => {
   const tag = document.activeElement?.tagName;
   if (tag === 'INPUT' || tag === 'TEXTAREA') return;
   if (state?.gameOver && (e.key === 's' || e.key === 'S') && canShareResult()) { e.preventDefault(); shareResult(); return; }
-  if (localGame) { localKeyDown(e); return; }
+  if (localGame) { if (LOCAL_KEYS[e.code] && !e.repeat) health.keysMoves++; localKeyDown(e); return; }
   if (state?.gameOver && (e.key === 'Enter' || e.key === 'r' || e.key === 'R')) {
     send({ type: 'restart' }); return;
   }
@@ -958,6 +975,7 @@ document.addEventListener('keydown', (e) => {
   // Also on the browser's own key repeats, or holding Down / Space scrolls the page.
   if (k !== 'Shift') e.preventDefault();
   if (e.repeat) return;
+  health.keysMoves++;
   if (k === 'ArrowLeft'  || k === 'a' || k === 'A') startRepeat('L', 'left');
   else if (k === 'ArrowRight' || k === 'd' || k === 'D') startRepeat('R', 'right');
   else if (k === 'ArrowDown'  || k === 's' || k === 'S') startRepeat('D', 'down', true);
@@ -998,6 +1016,7 @@ if (touchControlsEl) {
       if (repeat) stopRepeat(repeat[0]);
     };
     btn.addEventListener('pointerdown', (e) => {
+      health.touchMoves++;
       e.preventDefault();
       btn.setPointerCapture?.(e.pointerId);
       btn.classList.add('pressed');
@@ -1680,6 +1699,7 @@ async function shareResult() {
   const file = blob ? new File([blob], 'two-player-tetris-result.png', { type: 'image/png' }) : null;
   try {
     if (file && navigator.canShare?.({ files: [file] })) {
+      health.shareSheet++;
       await navigator.share({ files: [file], text });
       return;
     }
@@ -1691,6 +1711,7 @@ async function shareResult() {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = 'two-player-tetris-result.png';
+    health.shareDownload++;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   }

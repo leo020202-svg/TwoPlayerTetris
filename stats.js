@@ -56,9 +56,27 @@ const emptyDay = () => ({
   modes: {}, // mode -> { picked, rounds, finished, playMs } (since 16 Dec 2026)
   health: {}, // 'phone' | 'computer' -> emptyHealth() (since 16 Dec 2026)
   bot: null, // games with the computer partner: emptyBot() once there is one (since 17 Dec 2026)
+  play: null, // how people play: lone waits, rounds per pair, round endings, levels, hours, invites, shares, screens (since 17 Dec 2026)
 });
 
 const MODE_FIELDS = ['picked', 'rounds', 'finished', 'playMs'];
+// ---- how people play (all counts; nothing per person) ----
+const bucket = (v, edges) => { for (const [max, label] of edges) if (v < max) return label; return edges.at(-1)[1]; };
+const WAIT_BUCKETS = [[10_000, '<10 s'], [60_000, '10-60 s'], [300_000, '1-5 min'], [Infinity, '5 min+']];
+const PAIR_BUCKETS = [[2, '1'], [3, '2'], [6, '3-5'], [11, '6-10'], [Infinity, '11+']];
+const LEVEL_BUCKETS = [[2, '1'], [3, '2'], [4, '3'], [5, '4'], [7, '5-6'], [10, '7-9'], [Infinity, '10+']];
+const FIRST_MOVE_BUCKETS = [[2000, '<2 s'], [5000, '2-5 s'], [10_000, '5-10 s'], [30_000, '10-30 s'], [Infinity, '30 s+']];
+const SCREEN_BUCKETS = ['<400', '400-767', '768-1279', '1280-1599', '1600+'];
+// Adds every number in b into t, at any depth.
+function addDeep(t, b) {
+  for (const [k, v] of Object.entries(b || {})) {
+    if (typeof v === 'number') t[k] = (t[k] || 0) + v;
+    else if (v && typeof v === 'object') addDeep((t[k] ??= {}), v);
+  }
+  return t;
+}
+const bump2 = (obj, a, b, n = 1) => { const o = (obj[a] ??= {}); o[b] = (o[b] || 0) + n; };
+
 const BOT_ENDS = ['gameover', 'stop', 'friend', 'keyboard', 'restart', 'mode', 'left'];
 const emptyBot = () => ({ clicks: 0, invites: 0, games: 0, playMs: 0, score: 0, lines: 0, mine: 0, bots: 0, ends: {} });
 function addBot(t, b) {
@@ -252,6 +270,7 @@ export function createStats({ file, ownHosts, saveMs = 30_000, keepDays = 400, l
     roundStarted(playerIds = [], mode) {
       const day = currentDay();
       add(day, 'rounds');
+      bump2((day.play ??= {}), 'hours', String(new Date().getUTCHours())); // when people play (UTC)
       if (okMode(mode)) add(modeCounts(day, mode), 'rounds');
       for (const id of playerIds) {
         if (typeof id !== 'string' || !/^[a-f0-9]{16,64}$/.test(id)) continue;
@@ -275,7 +294,12 @@ export function createStats({ file, ownHosts, saveMs = 30_000, keepDays = 400, l
       return { share: below / list.length, rounds: list.length };
     },
 
-    roundFinished({ mode, score, lines, level, ms, gameOver = false }) {
+    roundFinished({ mode, score, lines, level, ms, gameOver = false, reason = 'restart' }) {
+      if (okMode(mode)) {
+        const play = (currentDay().play ??= {});
+        bump2((play.ends ??= {}), mode, ['gameover', 'mode', 'left', 'restart'].includes(reason) ? reason : 'restart');
+        if (gameOver && Number.isFinite(level)) bump2((play.levels ??= {}), mode, bucket(level, LEVEL_BUCKETS)); // where teams lose
+      }
       // keep the last 3000 game-over scores per mode for the ranking
       if (gameOver && okMode(mode) && mode !== 'architect' && Number.isFinite(score) && score >= 0) {
         const list = (state.endScores[mode] ??= []);
@@ -317,6 +341,31 @@ export function createStats({ file, ownHosts, saveMs = 30_000, keepDays = 400, l
       dirty = true;
     },
 
+    // A visitor's time alone in a room ended: a partner arrived ('paired') or they left ('left').
+    lone(how, ms, playedBot) {
+      if (how !== 'paired' && how !== 'left') return;
+      const key = how === 'left' && playedBot ? 'leftAfterBot' : how;
+      bump2((currentDay().play ??= {}), `lone_${key}`, bucket(Math.max(0, ms), WAIT_BUCKETS));
+      dirty = true;
+    },
+
+    // Two players stopped playing together: how many rounds did they play?
+    pairEnded(rounds, ms) {
+      const play = (currentDay().play ??= {});
+      bump2(play, 'pairRounds', bucket(Math.max(1, rounds | 0), PAIR_BUCKETS));
+      play.pairs = (play.pairs || 0) + 1;
+      play.pairMs = (play.pairMs || 0) + Math.max(0, Math.min(MAX_ROUND_MS, Math.round(ms) || 0));
+      dirty = true;
+    },
+
+    // Someone opened the short link from a shared result card (people only).
+    cardVisit(req) {
+      if (isInternal(req) || !isHuman(req.headers['user-agent'] || '')) return;
+      const play = (currentDay().play ??= {});
+      play.cardVisits = (play.cardVisits || 0) + 1;
+      dirty = true;
+    },
+
     botEvent(what) {
       if (what !== 'click' && what !== 'invite') return;
       const b = (currentDay().bot ??= emptyBot());
@@ -341,6 +390,12 @@ export function createStats({ file, ownHosts, saveMs = 30_000, keepDays = 400, l
         const label = PING_BUCKETS.find(([max]) => p < max)[1];
         h.pingBuckets[label] = (h.pingBuckets[label] || 0) + 1;
       }
+      // How people play, from the same report: invites, result shares, keyboard or touch, screen, first move.
+      const play = (day.play ??= {});
+      const n = (k, max) => { const v = count(msg[k], max); if (v) play[k] = (play[k] || 0) + v; };
+      n('invites', 50); n('inviteShare', 50); n('shareSheet', 50); n('shareDownload', 50); n('keysMoves', 20000); n('touchMoves', 20000);
+      if (SCREEN_BUCKETS.includes(msg.screen)) bump2(play, 'screens', `${phone ? 'phone' : 'computer'} ${msg.screen}`);
+      for (const ms of Array.isArray(msg.firstMoves) ? msg.firstMoves.slice(0, 5) : []) if (Number.isFinite(ms) && ms >= 0 && ms < 600_000) bump2(play, 'firstMove', bucket(ms, FIRST_MOVE_BUCKETS));
       for (const m of Array.isArray(msg.errorMsgs) ? msg.errorMsgs.slice(0, 3) : []) {
         if (typeof m !== 'string') continue;
         const key = m.replace(/[^\x20-\x7e]/g, '?').slice(0, 120);
@@ -391,6 +446,7 @@ function sumDays(days, keys) {
     for (const [k, n] of Object.entries(day.joinSources || {})) total.joinSources[k] = (total.joinSources[k] || 0) + n;
     for (const [kind, h] of Object.entries(day.health || {})) addHealth((total.health[kind] ??= emptyHealth()), h);
     if (day.bot) addBot((total.bot ??= emptyBot()), day.bot);
+    if (day.play) addDeep((total.play ??= {}), day.play);
     for (const [mode, c] of Object.entries(day.modes || {})) {
       const t = (total.modes[mode] ??= { picked: 0, rounds: 0, finished: 0, playMs: 0 });
       for (const f of MODE_FIELDS) t[f] += c[f] || 0;
@@ -516,6 +572,39 @@ function renderHtml(state) {
     ? `<p class="muted">Page errors seen (7 days):</p><div class="scroll"><table>${sorted(errs).slice(0, 10).map(([m, n]) => `<tr><td>${esc(m)}</td><td>${num(n)}</td></tr>`).join('')}</table></div>`
     : '';
 
+  // How people play: last 7 days
+  const playKeys = Object.keys(days).filter((k) => days[k].play).sort();
+  const playSince = playKeys.length ? dayLabel(playKeys[0]) : 'now';
+  const pw = sumDays(days, daysBack(7)).play || {};
+  const dist = (obj, order) => { const t = Object.values(obj || {}).reduce((a, b) => a + b, 0); return t ? order.filter((k) => obj[k]).map((k) => `${esc(k)}: ${num(obj[k])} (${Math.round((100 * obj[k]) / t)}%)`).join(' · ') : '<span class="muted">nothing yet</span>'; };
+  const waits = WAIT_BUCKETS.map((b) => b[1]);
+  const perMode = (obj, order) => Object.keys(MODE_NAMES).filter((m) => obj?.[m]).map((m) => `<tr><td>${esc(MODE_NAMES[m])}</td><td>${dist(obj[m], order)}</td></tr>`).join('') || '<tr><td class="muted">Nothing yet</td><td></td></tr>';
+  const hourCounts = Array.from({ length: 24 }, (_, h) => pw.hours?.[h] || 0), maxH = Math.max(1, ...hourCounts);
+  const inviteJoins = sumDays(days, daysBack(7)).joinSources?.['invite link'] || 0;
+  const playHtml = `<div class="scroll"><table>
+<tr><th>Alone in a room</th><th></th></tr>
+<tr><td>A partner arrived after</td><td>${dist(pw.lone_paired, waits)}</td></tr>
+<tr><td>Left alone after</td><td>${dist(pw.lone_left, waits)}</td></tr>
+<tr><td>Left alone after, having played with the bot</td><td>${dist(pw.lone_leftAfterBot, waits)}</td></tr>
+<tr><th>Pairs</th><th></th></tr>
+<tr><td>Rounds a pair played together</td><td>${dist(pw.pairRounds, PAIR_BUCKETS.map((b) => b[1]))}</td></tr>
+<tr><td>Time a pair stayed together</td><td>${pw.pairs ? `${(pw.pairMs / pw.pairs / 60_000).toFixed(1)} min on average (${num(pw.pairs)} pairs)` : ''}</td></tr>
+<tr><td>Time from the round starting to the first move</td><td>${dist(pw.firstMove, FIRST_MOVE_BUCKETS.map((b) => b[1]))}</td></tr>
+<tr><th>Invites and shares</th><th></th></tr>
+<tr><td>INVITE A FRIEND pressed</td><td>${num(pw.invites)} (${num(pw.inviteShare)} through the phone's share sheet) · friends who came by an invite link: ${num(inviteJoins)}${pw.invites ? ` (${Math.round((100 * inviteJoins) / pw.invites)}%)` : ''}</td></tr>
+<tr><td>Result shared</td><td>${num(pw.shareSheet)} through the share sheet, ${num(pw.shareDownload)} saved as a picture · visits through a card's link: ${num(pw.cardVisits)}</td></tr>
+<tr><th>Devices</th><th></th></tr>
+<tr><td>Screens (width in px)</td><td>${dist(pw.screens, Object.keys(pw.screens || {}).sort())}</td></tr>
+<tr><td>Moves made with</td><td>${pw.keysMoves || pw.touchMoves ? `keyboard ${Math.round((100 * (pw.keysMoves || 0)) / ((pw.keysMoves || 0) + (pw.touchMoves || 0)))}% · on-screen buttons ${Math.round((100 * (pw.touchMoves || 0)) / ((pw.keysMoves || 0) + (pw.touchMoves || 0)))}%` : ''}</td></tr>
+</table></div>
+<p class="muted">How online rounds ended, per mode:</p>
+<div class="scroll"><table>${perMode(pw.ends, ['gameover', 'mode', 'left', 'restart'])}</table></div>
+<p class="muted">Level reached at game over, per mode:</p>
+<div class="scroll"><table>${perMode(pw.levels, LEVEL_BUCKETS.map((b) => b[1]))}</table></div>
+<p class="muted">Rounds started by hour (UTC):</p>
+<div class="scroll"><table><tr>${hourCounts.map((n, h) => `<td style="text-align:center;padding:4px 3px"><div style="height:${Math.round((40 * n) / maxH)}px;width:14px;margin:0 auto;background:#4ccfff"></div><div class="muted">${h}</div></td>`).join('')}</tr></table></div>
+<p class="muted">Alone in a room: from opening the game until a partner arrives or the page is left for good. Rounds a pair played: counted when the pair splits up. First move: the first key or tap after a round with a friend starts.</p>`;
+
   // Games with the bot: today, last 7 days, all
   const botKeys = Object.keys(days).filter((k) => days[k].bot).sort();
   const botSince = botKeys.length ? dayLabel(botKeys[0]) : 'now';
@@ -556,6 +645,8 @@ ${dailyRows}
 <tr><td>All time</td><td>${num(players.allTime)}</td><td>${num(players.returning)}</td><td>${hours(tracked.playMs)}</td><td>${num(tracked.roundsFinished)}</td><td>${avgMin.toFixed(1)} min</td></tr>
 <tr><td>Last 7 days</td><td>${num(players.last7Days)}</td><td></td><td>${hours(sumDays(days, daysBack(7)).playMs)}</td><td>${num(sumDays(days, daysBack(7)).roundsFinished)}</td><td></td></tr>
 </table></div>
+<h2>How people play (last 7 days, counting since ${esc(playSince)})</h2>
+${playHtml}
 <h2>Games with the bot (counting since ${esc(botSince)})</h2>
 <div class="scroll"><table>
 <tr><th></th><th>Pressed PLAY WITH A BOT</th><th>Games</th><th>Average game</th><th>Average score</th><th>Average lines</th><th>Pieces placed by the person</th><th>Invited a friend after</th></tr>
