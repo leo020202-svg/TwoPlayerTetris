@@ -155,7 +155,7 @@ const KEYS = { ArrowLeft: 37, ArrowRight: 39, ArrowUp: 38, ArrowDown: 40, ' ': 3
 const CODES = { ' ': 'Space', c: 'KeyC', r: 'KeyR' };
 
 class Page {
-  constructor(name, ping, room) { this.name = name; this.ping = ping; this.room = room; this.state = null; this.myId = null; this.slot = -1; this.pending = null; this.lastMove = Date.now(); this.pidSum = null; this.cut = false; this.stats = {}; }
+  constructor(name, ping, room) { this.trace = []; this.traces = []; this.name = name; this.ping = ping; this.room = room; this.state = null; this.myId = null; this.slot = -1; this.pending = null; this.lastMove = Date.now(); this.pidSum = null; this.cut = false; this.stats = {}; }
   stat(mode) { return (this.stats[mode] ??= { dropsOk: 0, dropsWrong: 0, dropsSkipped: 0, dropsUnconfirmed: 0 }); }
   async open(url) {
     this.b = await launchBrowser();
@@ -178,7 +178,26 @@ class Page {
   }
   async eval(expression) { const r = await this.b.call('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }, this.s); if (r.exceptionDetails) throw new Error(r.exceptionDetails.text); return r.result.value; }
   onEvent(method, p) {
-    if (method === 'Network.webSocketFrameReceived') { let m; try { m = JSON.parse(p.response.payloadData); } catch { return; } this.onServer(m); }
+    if (method === 'Network.webSocketFrameReceived') {
+      let m; try { m = JSON.parse(p.response.payloadData); } catch { return; }
+      // TRACE=1: keep a short history of what this page sent and what came back about its own piece.
+      if (process.env.TRACE && m.type === 'state' && this.slot >= 0) {
+        const own = m.players[m.mode === 'duo' ? 0 : this.slot];
+        this.trace.push([Date.now(), 'in ', `pid ${own?.pid} seq ${own?.lastSeq} piece ${own?.piece ? `${own.piece.type} r${own.piece.rot} x${own.piece.x} y${own.piece.y}` : '-'}`]);
+        if (this.trace.length > 120) this.trace.shift();
+      }
+      this.onServer(m);
+    }
+    else if (method === 'Network.webSocketFrameSent') {
+      let m; try { m = JSON.parse(p.response.payloadData); } catch { return; }
+      // Which piece the page actually dropped: if a new piece arrived between the test reading the
+      // screen and the key reaching the page, the drop hit that new piece, not the one the test saw.
+      if (m.type === 'drop' && this.pending && this.pending.droppedPid == null) this.pending.droppedPid = m.pid;
+      if (!process.env.TRACE) return;
+      if (m.type === 'rtt' || m.type === 'health') return;
+      this.trace.push([Date.now(), 'out', m.type === 'piece' ? `piece ${m.piece.type} r${m.piece.rot} x${m.piece.x} y${m.piece.y} pid ${m.pid} seq ${m.seq}` : `${m.type} pid ${m.pid} seq ${m.seq}`]);
+      if (this.trace.length > 120) this.trace.shift();
+    }
     else if (method === 'Network.webSocketClosed') { if (!this.cut && !this.closing) problem('connection closed on its own', this.name); }
     else if (method === 'Runtime.exceptionThrown') problem('error in the page', `${this.name}: ${p.exceptionDetails?.exception?.description?.slice(0, 200) || p.exceptionDetails?.text}`);
     else if (method === 'Log.entryAdded' && p.entry.level === 'error' && !/WebSocket connection/.test(p.entry.text)) problem('error in the page console', `${this.name}: ${p.entry.text.slice(0, 200)}`);
@@ -189,6 +208,7 @@ class Page {
     if (m.type === 'welcome') { this.myId = m.id; this.slot = m.slot; if (this.cut) { this.cut = false; if (!m.resumed) problem('reconnect did not get the room back', this.name); } this.pending = null; return; }
     if (m.type !== 'state') return;
     const prev = this.state; this.state = m;
+    { const own = m.players?.[m.mode === 'duo' ? 0 : this.slot]; if (own && own.pid !== this.ownPid) { this.ownPid = own.pid; this.ownPidAt = Date.now(); } }
     const sum = m.players.reduce((n, p) => n + p.pid, 0);
     if (sum !== this.pidSum || !m.running || m.paused) { this.pidSum = sum; this.lastMove = Date.now(); }
     const pd = this.pending;
@@ -203,16 +223,19 @@ class Page {
     const st = this.stat(pd.mode);
     const comparable = m.mode === pd.mode && m.lines === pd.lines && m.nextGarbageAt === pd.garbageAt && m.architectLevel === pd.archLevel && m.architectResetAt === pd.resetAt && prev && !prev.paused;
     if (!comparable) { st.dropsSkipped++; return; }
+    // A new piece that arrived while the test was reading the screen and pressing the key: the screen
+    // still showed the previous one, and the key rightly dropped the new one. Not comparable.
+    if (pd.mode !== 'duo' && pd.mode !== 'relay' && (pd.droppedPid != null && pd.droppedPid !== pd.pid || Math.abs((pd.pidAt || 0) - pd.at) < 200)) { st.dropsSkipped++; return; }
     const cols = new Set();
     let n = 0;
     for (let r = 0; r < 20; r++) for (let x = 0; x < 10; x++) if (m.board[r][x] === 100 + pd.ownerSlot && pd.board[r][x] !== 100 + pd.ownerSlot) { cols.add(x); n++; }
     if (n !== 4) { st.dropsSkipped++; return; }
     const landed = [...cols].sort((a, b) => a - b).join(',');
     if (landed === pd.cols) st.dropsOk++;
-    else { st.dropsWrong++; problem(`piece landed in other columns than drawn (${pd.mode})`, `${this.name} ping ${this.ping} ms: drawn in columns ${pd.cols}, landed in ${landed}`); }
+    else { st.dropsWrong++; if (process.env.TRACE) this.traces.push({ drawn: pd.cols, landed, keysAt: pd.at, keys: this.keyLog.filter((k) => k[0] > pd.at - 4000).map(([t, k]) => `${t - pd.at} ${k}`), log: this.trace.filter((x) => x[0] > pd.at - 4000).map(([t, d, x]) => `${t - pd.at} ${d} ${x}`) }); problem(`piece landed in other columns than drawn (${pd.mode})`, `${this.name} ping ${this.ping} ms: drawn in columns ${pd.cols}, landed in ${landed}`); }
   }
   async key(k, type) { await this.b.call('Input.dispatchKeyEvent', { type, key: k, code: CODES[k] || k, windowsVirtualKeyCode: KEYS[k], nativeVirtualKeyCode: KEYS[k] }, this.s); }
-  async tap(k, ms = 35 + rnd(40)) { await this.key(k, 'rawKeyDown'); await sleep(ms); await this.key(k, 'keyUp'); }
+  async tap(k, ms = 35 + rnd(40)) { (this.keyLog ??= []).push([Date.now(), k]); if (this.keyLog.length > 80) this.keyLog.shift(); await this.key(k, 'rawKeyDown'); await sleep(ms); await this.key(k, 'keyUp'); }
   // A lone Left/Right tap with nothing else going on, timed in the page.
   async probe() {
     const st = this.state;
@@ -244,7 +267,7 @@ class Page {
     const now = this.state;
     if (cells.length !== 4 || !now?.running || now.paused || now.mode !== mode || this.pending) { await this.tap(' '); return; }
     this.pending = { mode, ownerSlot, pid: now.players[ownerSlot].pid, board: now.board, lines: now.lines, garbageAt: now.nextGarbageAt, archLevel: now.architectLevel, resetAt: now.architectResetAt,
-      cols: [...new Set(cells.map((a) => a[0]))].sort((a, b) => a - b).join(','), at: Date.now() };
+      cols: [...new Set(cells.map((a) => a[0]))].sort((a, b) => a - b).join(','), at: Date.now(), pidAt: this.ownPidAt };
     await this.tap(' ');
   }
   async play(until) {
@@ -275,9 +298,11 @@ class Page {
 
 // ---- one room: two pages, all modes, one cut connection ----------------------------
 const results = [];
+const pages = [];
 async function runRoom([hostPing, guestPing], idx) {
   const label = hostPing === guestPing ? `${hostPing} ms` : `${hostPing} / ${guestPing} ms`;
   const host = new Page(`room${idx}-host`, hostPing), guest = new Page(`room${idx}-guest`, guestPing);
+  pages.push(host, guest);
   await host.open(LIVE ? `${LIVE}/` : `http://localhost:${proxies.get(hostPing).port}/`);
   const code = await host.eval(`document.getElementById('roomCode').textContent`);
   await guest.open(LIVE ? `${LIVE}/?room=${code}` : `http://localhost:${proxies.get(guestPing).port}/?room=${code}`);
@@ -341,5 +366,5 @@ for (const b of browsers) { try { b.proc.kill(); } catch {} }
 srv.kill();
 for (const p of proxies.values()) p.server.close();
 try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {}
-console.log(JSON.stringify({ secondsPerMode: SECONDS_PER_MODE, results, problems, health }, null, 1));
+console.log(JSON.stringify({ secondsPerMode: SECONDS_PER_MODE, results, problems, health, traces: process.env.TRACE ? pages.flatMap((p) => p.traces.map((t) => ({ page: p.name, ...t }))) : undefined }, null, 1));
 process.exit(0);
