@@ -156,7 +156,8 @@ ok(!/Game over/.test(await text('statusLine')) && v.locked === 0 && v.p[0].lengt
 // ---- Split: each stays in their half; other modes are refused ----
 await ev(`document.getElementById('modeSplit').click()`); await sleep(300);
 // (pieces may overlap in mid-air near the middle, so check one player at a time with the other moved away)
-const inHalf = (cells, slot) => cells.length === 4 && cells.filter(([x]) => (slot === 0 ? x <= 4 : x >= 5)).length * 2 >= 4;
+// (one cell can be hidden where the two pieces overlap in mid-air, so 3 visible cells is enough to judge)
+const inHalf = (cells, slot) => cells.length >= 3 && cells.filter(([x]) => (slot === 0 ? x <= 4 : x >= 5)).length >= 2 && cells.every(([x]) => (slot === 0 ? x <= 6 : x >= 3));
 for (let i = 0; i < 8; i++) await tap('ArrowRight', 20);
 for (let i = 0; i < 12; i++) await tap('KeyD', 20);
 await sleep(100);
