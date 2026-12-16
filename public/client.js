@@ -480,6 +480,9 @@ function applyModeLayout(mode) {
   controlsDefaultEl.hidden = local || mode === 'duo';
   controlsDuoEl.hidden = local || mode !== 'duo';
   if (controlsLocalEl) controlsLocalEl.hidden = !local;
+  const duoLocal = local && mode === 'duo';
+  document.getElementById('controlsLocalAll')?.toggleAttribute('hidden', duoLocal);
+  document.getElementById('controlsLocalDuo')?.toggleAttribute('hidden', !duoLocal);
 
   modeBlurbEl.textContent = MODE_BLURBS[mode] || '';
 }
@@ -697,7 +700,7 @@ newRoomBtn?.addEventListener('click', () => {
 // with something on the board is under way.
 function pickMode(mode) {
   if (localGame) {
-    if (!LOCAL_MODES.includes(mode)) { setRoomMsg('On one keyboard you can play Shared field and Split field. The other modes need two devices.', 'info'); return; }
+    if (!LOCAL_MODES.includes(mode)) return;
     if (state?.mode === mode) return;
     const underWay = state?.running && (state.score > 0 || state.board?.some(row => row.some(v => v)));
     if (underWay && !confirm('Switch mode? This ends the current game.')) return;
@@ -956,6 +959,15 @@ canvas1.addEventListener('pointerdown', () => {
 });
 
 // ---- local co-op: two players on this keyboard, no second device ----
+// What each player does, per mode (status line and controls panel).
+const LOCAL_HINTS = {
+  shared: 'Player 1: W A S D and Space. Player 2: arrow keys and Enter.',
+  split: 'Player 1 has the left half (W A S D, Space), player 2 the right half (arrow keys, Enter).',
+  garbage: 'Player 1: W A S D and Space. Player 2: arrow keys and Enter. Clear lines before the garbage reaches the top.',
+  relay: 'One piece at a time, taking turns. Player 1: W A S D and Space. Player 2: arrow keys and Enter.',
+  duo: 'One shared piece. Player 1 moves and drops it (A, D, S, Space). Player 2 rotates and holds it (Up, Down, right Shift).',
+  architect: 'Fill the dashed shape together. Player 1: W A S D and Space. Player 2: arrow keys and Enter.',
+};
 // Player 1 has the left side of the keyboard, player 2 the arrow keys.
 const LOCAL_KEYS = {
   KeyA: [0, 'left'], KeyD: [0, 'right'], KeyS: [0, 'down'], KeyW: [0, 'rotate'], Space: [0, 'drop'], KeyC: [0, 'hold'], ShiftLeft: [0, 'hold'],
@@ -1267,7 +1279,10 @@ function updateModeBanner() {
     text = `NEXT GARBAGE IN ${s}s`;
     kind = 'garbage';
   } else if (state.mode === 'relay' && state.running && typeof state.activeSlot === 'number') {
-    if (state.activeSlot === mySlot) {
+    if (state.local) {
+      text = `PLAYER ${state.activeSlot + 1}'S TURN`;
+      kind = state.activeSlot === 0 ? 'relay-p1' : 'relay-p2';
+    } else if (state.activeSlot === mySlot) {
       text = 'YOUR TURN';
       kind = mySlot === 0 ? 'relay-p1' : 'relay-p2';
     } else {
@@ -1280,7 +1295,8 @@ function updateModeBanner() {
     text = `LEVEL ${lvl} — ${name?.toUpperCase() ?? ''} — ${filled} / ${total}`;
     kind = 'architect';
   } else if (state.mode === 'duo' && state.running) {
-    text = mySlot === 0
+    text = state.local ? 'P1: MOVE + HARD DROP · P2: ROTATE + HOLD'
+      : mySlot === 0
       ? 'YOU: MOVE + HARD DROP  (P2: rotate + hold)'
       : mySlot === 1
       ? 'YOU: ROTATE + HOLD  (P1: move + hard drop)'
@@ -1419,7 +1435,7 @@ function updateHUD() {
   const parts = [];
   if (state?.local) {
     parts.push('Two players on this keyboard.');
-    parts.push(state.gameOver ? 'Game over — press R or Enter to restart.' : 'Player 1: W A S D and Space. Player 2: arrow keys and Enter.');
+    parts.push(state.gameOver ? 'Game over — press R or Enter to restart.' : LOCAL_HINTS[state.mode] || LOCAL_HINTS.shared);
     setStatus(parts.join(' '));
     return;
   }

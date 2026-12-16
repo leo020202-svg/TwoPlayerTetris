@@ -27,8 +27,8 @@ for (const screen of ['1920x1080', '1536x864', '1366x768', '1280x720', '1024x768
   const [m0, a, b, m1, m2] = d.log.filter((x) => x.eval || x.look).map((x) => x.result);
   if (!m0 || !m2 || !a || !b) { ok(false, `${screen}: test ran`, JSON.stringify(d.pageErrors)); continue; }
   ok(m0.pageWidth <= m0.w + 1 && m2.pageWidth <= m2.w + 1, `${screen}: no sideways scrolling`);
-  ok(m0.localBtn && m0.localBtn.top >= 0 && m0.localBtn.bottom <= m0.h && m0.localBtn.right <= m0.w, `${screen}: SAME KEYBOARD button is on screen when the page opens`);
-  ok(m0.hintFits, `${screen}: the join box shows its whole "ENTER CODE" hint`);
+  ok(m0.localBtn && m0.localBtn.top >= 0 && m0.localBtn.bottom <= m0.h && m0.localBtn.right <= m0.w, `${screen}: PLAY ON THIS KEYBOARD button is on screen when the page opens`);
+  ok(m0.hintFits, `${screen}: the join box shows its whole hint`);
   ok(m1.board.top >= 0 && m1.board.bottom <= m1.h, `${screen}: whole board on screen while playing (Shared)`, `board ${m1.board.top}-${m1.board.bottom} of ${m1.h}, ${m1.board.h} px tall`);
   ok(m2.board.top >= 0 && m2.board.bottom <= m2.h && m2.banner && m2.banner.top >= 0, `${screen}: whole board and the banner on screen (Split)`, `banner from ${m2.banner?.top}, board ${m2.board.top}-${m2.board.bottom} of ${m2.h}`);
   ok(a.p1Falling.length && b.p1Falling.length && minCol(b.p1Falling) === minCol(a.p1Falling) - 1 || minCol(a.p1Falling) === 0, `${screen}: player 1's key moves the piece`);
@@ -43,7 +43,8 @@ for (const screen of ['390x844m', '360x640m', '414x896m', '768x1024t', '844x390m
   const [open, m, a] = res;
   if (!open || !m || !a) { ok(false, `${screen}: test ran`, JSON.stringify(d.pageErrors)); continue; }
   const landscape = screen === '844x390m';
-  ok(open.touchDevice && open.sameKeyboardButton === '(hidden)', `${screen}: seen as a touch device, SAME KEYBOARD hidden`);
+  ok(open.touchDevice && open.sameKeyboardButton === '(hidden)', `${screen}: seen as a touch device, local co-op not offered`);
+  ok(open.pageWiderThanScreen === false && m.hintFits !== false, `${screen}: the join box shows its whole hint`);
   ok(m.pageWidth <= m.w + 1, `${screen}: no sideways scrolling`);
   ok(Math.min(...m.buttons) >= 44, `${screen}: on-screen buttons are big enough to hit`, `${Math.min(...m.buttons)} px tall`);
   const fits = m.board.top >= 0 && m.pad && m.pad.bottom <= m.h;

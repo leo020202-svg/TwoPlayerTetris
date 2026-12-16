@@ -41,7 +41,7 @@ B.send(JSON.stringify({ type: 'health', moves: 10, pings: [600] }));
 // local rounds
 A.send(JSON.stringify({ type: 'localRound', what: 'start', mode: 'shared' }));
 A.send(JSON.stringify({ type: 'localRound', what: 'end', mode: 'shared', ms: 5000 }));
-A.send(JSON.stringify({ type: 'localRound', what: 'start', mode: 'duo' })); // not a local mode
+A.send(JSON.stringify({ type: 'localRound', what: 'start', mode: 'tennis' })); // not a mode
 await sleep(300);
 B.close(); await sleep(1500);
 
@@ -53,11 +53,11 @@ say('rounds, finished rounds and play time', d.rounds >= 3 && d.roundsFinished >
 say('two different players, one friend joined', d.players === 2 && d.newPlayers === 2 && d.friendsJoined === 1 && json.uniquePlayers.allTime === 2);
 say('sources: campaign tag and invite link', d.gameSources['utm:x'] === 1 && d.gameSources['invite link'] === 1 && d.joinSources['invite link'] === 1, JSON.stringify(d.gameSources));
 say('modes: split picked once, rounds per mode', d.modes.split?.picked === 1 && d.modes.split?.rounds === 1 && d.modes.shared?.rounds >= 2, JSON.stringify(d.modes));
-say('local rounds under their own name, wrong mode refused, not in best scores', d.modes.localshared?.rounds === 1 && d.modes.localshared?.finished === 1 && d.modes.localshared?.playMs === 5000 && !d.modes.localduo && !json.best.localshared, JSON.stringify(d.modes.localshared));
+say('local rounds under their own name, wrong mode refused, not in best scores', d.modes.localshared?.rounds === 1 && d.modes.localshared?.finished === 1 && d.modes.localshared?.playMs === 5000 && !d.modes.localtennis && !json.best.localshared, JSON.stringify(d.modes.localshared));
 const hc = d.health?.computer, hp = d.health?.phone;
 say('health: 50 reports in a row count as one, numbers capped', hc?.reports === 1 && hc.errors === 100 && hc.moves === 20000 && hc.corrections === 2 && hc.pings === 2, JSON.stringify(hc));
 say('health: phone kept apart, slow ping in its bucket', hp?.reports === 1 && hp.moves === 10 && hp.pingBuckets['400+'] === 1, JSON.stringify(hp));
-say('report page: all sections, no NaN / undefined, error text escaped', ['Players and play time', 'Best scores by mode', 'Friend joined, by source', 'Modes (counting', "How the game runs on players' devices", 'Same keyboard: Shared'].every((t) => html.includes(t)) && !/NaN|undefined/.test(html) && html.includes('boom &lt;b&gt;') && !html.includes('boom <b>'));
+say('report page: all sections, no NaN / undefined, error text escaped', ['Players and play time', 'Best scores by mode', 'Friend joined, by source', 'Modes (counting', "How the game runs on players' devices", 'Local co-op: Shared'].every((t) => html.includes(t)) && !/NaN|undefined/.test(html) && html.includes('boom &lt;b&gt;') && !html.includes('boom <b>'));
 await sleep(700);
 say('saved to disk', fs.existsSync(path.join(dir, 'stats.json')) && JSON.parse(fs.readFileSync(path.join(dir, 'stats.json'), 'utf8')).version === 2);
 A.close(); srv.kill();

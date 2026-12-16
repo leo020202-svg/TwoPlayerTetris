@@ -102,14 +102,14 @@
           </div>
         </form>
         <div class="way" id="localWay">
-          <span class="cap">One computer, two players</span>
+          <span class="cap">Local co-op: two players, one keyboard</span>
           <div class="way-row">
             <button type="button" id="localBtn" class="btn" title="Two players on one keyboard, no second device needed">PLAY ON THIS KEYBOARD</button>
           </div>
         </div>
       </div>
       <div class="local-note" id="localNote" hidden>
-        <span class="who">Two players, one keyboard</span>
+        <span class="who">Local co-op</span>
         <span><span class="p1tag">P1</span> <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> + <kbd>Space</kbd></span>
         <span><span class="p2tag">P2</span> <kbd>&larr;</kbd><kbd>&uarr;</kbd><kbd>&darr;</kbd><kbd>&rarr;</kbd> + <kbd>Enter</kbd></span>
         <button type="button" id="onlineBtn" class="btn">BACK TO ONLINE</button>
@@ -219,9 +219,15 @@
           <div class="ctrl-row muted">WASD also works. On a phone or tablet, use the on-screen buttons under the board. After a game over, press <kbd>R</kbd> or <kbd>Enter</kbd> (or tap the board) to restart.</div>
         </div>
         <div id="controlsLocal" hidden>
-          <div class="ctrl-row"><span class="p1tag">P1</span> <kbd>A</kbd><kbd>D</kbd> move <kbd>W</kbd> rotate <kbd>S</kbd> soft drop <kbd>Space</kbd> hard drop <kbd>C</kbd>/left <kbd>Shift</kbd> hold</div>
-          <div class="ctrl-row"><span class="p2tag">P2</span> <kbd>&larr;</kbd><kbd>&rarr;</kbd> move <kbd>&uarr;</kbd> rotate <kbd>&darr;</kbd> soft drop <kbd>Enter</kbd> hard drop right <kbd>Shift</kbd> hold</div>
-          <div class="ctrl-row muted">Two players, one keyboard. Shared field and Split field work this way. After a game over, press <kbd>R</kbd> or <kbd>Enter</kbd> to restart. BACK TO ONLINE returns to playing with a friend on another device.</div>
+          <div id="controlsLocalAll">
+            <div class="ctrl-row"><span class="p1tag">P1</span> <kbd>A</kbd><kbd>D</kbd> move <kbd>W</kbd> rotate <kbd>S</kbd> soft drop <kbd>Space</kbd> hard drop <kbd>C</kbd>/left <kbd>Shift</kbd> hold</div>
+            <div class="ctrl-row"><span class="p2tag">P2</span> <kbd>&larr;</kbd><kbd>&rarr;</kbd> move <kbd>&uarr;</kbd> rotate <kbd>&darr;</kbd> soft drop <kbd>Enter</kbd> hard drop right <kbd>Shift</kbd> hold</div>
+          </div>
+          <div id="controlsLocalDuo" hidden>
+            <div class="ctrl-row"><span class="p1tag">P1</span> <kbd>A</kbd><kbd>D</kbd> move <kbd>S</kbd> soft drop <kbd>Space</kbd> hard drop</div>
+            <div class="ctrl-row"><span class="p2tag">P2</span> <kbd>&uarr;</kbd> rotate <kbd>&darr;</kbd> soft drop right <kbd>Shift</kbd> hold</div>
+          </div>
+          <div class="ctrl-row muted">Local co-op: two players, one keyboard, every mode. After a game over, press <kbd>R</kbd> or <kbd>Enter</kbd> to restart. BACK TO ONLINE returns to playing with a friend on another device.</div>
         </div>
         <div id="controlsDuo" hidden>
           <div class="ctrl-row"><span class="p1tag">P1</span> <kbd>&larr;</kbd><kbd>&rarr;</kbd> move <kbd>&darr;</kbd> soft drop <kbd>Space</kbd> hard drop</div>
@@ -287,8 +293,8 @@
 
       <h3>How to play with a friend</h3>
       <ol class="how-list">
-        <li>Open the page — you get your own room code at the top automatically. Click <strong>NEW ROOM</strong> any time for a fresh one.</li>
-        <li>Send the code to your friend. They type it under <strong>ENTER CODE</strong> and press <strong>JOIN</strong>. Each room holds exactly two players.</li>
+        <li>Open the page — you get your own room, with its code at the top, automatically.</li>
+        <li>Press <strong>INVITE A FRIEND</strong> and send them the link, or tell them the code. With a code, they type it under <strong>Got a code from a friend?</strong> and press <strong>JOIN</strong>. Each room holds exactly two players.</li>
         <li>The game starts as soon as the second player joins. Either player can switch modes at any time, which restarts the round.</li>
         <li>Move with <kbd>&larr;</kbd> <kbd>&rarr;</kbd>, rotate with <kbd>&uarr;</kbd>, soft drop with <kbd>&darr;</kbd>, hard drop with <kbd>Space</kbd> and hold with <kbd>C</kbd>. WASD works too, and phones and tablets get on-screen buttons.</li>
       </ol>
@@ -312,7 +318,7 @@
         <dd>No sign-up needed. Open the page, share your room code, and play.</dd>
 
         <dt>How do I invite a friend?</dt>
-        <dd>Send them the 4-character code shown under YOUR CODE. They enter it, press JOIN, and the game starts right away.</dd>
+        <dd>Press INVITE A FRIEND and send them the link: opening it puts them straight into your room. Or tell them the 4-character code next to the button; they type it under "Got a code from a friend?" and press JOIN.</dd>
 
         <dt>Is it co-op or competitive?</dt>
         <dd>All six modes are cooperative: you play on one board, chase one team score, and win or lose together.</dd>
@@ -321,7 +327,7 @@
         <dd>Yes. It runs in any modern mobile browser, and phones and tablets get on-screen buttons for move, rotate, soft drop, hard drop and hold. A keyboard is still the quickest way to play.</dd>
 
         <dt>Can we play on the same computer?</dt>
-        <dd>Yes. Press SAME KEYBOARD and two people share one keyboard: player 1 uses W, A, S, D and Space, player 2 uses the arrow keys and Enter. Shared field and Split field work this way, with no second device and no room code. To play from two devices instead, each player opens the page and one sends the other the room code.</dd>
+        <dd>Yes, that's local co-op. Press PLAY ON THIS KEYBOARD and two people share one keyboard: player 1 uses W, A, S, D and Space, player 2 uses the arrow keys and Enter. Every mode works this way, with no second device and no room code. To play from two devices instead, each player opens the page and one invites the other.</dd>
 
         <dt>What happens if my friend disconnects?</dt>
         <dd>The game pauses and waits for them. If their connection comes back within about 45 seconds, the round carries on where it stopped; if not, the round ends and a fresh game starts when someone joins with the code.</dd>

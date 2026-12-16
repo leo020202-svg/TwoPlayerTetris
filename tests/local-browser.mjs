@@ -78,6 +78,8 @@ await ev(`(() => {
 const look = () => ev('window.__look()');
 const minX = (cells) => Math.min(...cells.map((a) => a[0]));
 const text = (id) => ev(`document.getElementById('${id}').textContent`);
+const isLocal = () => ev(`document.body.classList.contains('local-mode')`);
+const click = (id) => ev(`document.getElementById('${id}').click()`);
 
 // ---- start local co-op ----
 await ev(`document.getElementById('localBtn').click()`);
@@ -117,11 +119,11 @@ ok(med(lat[0]) < 60 && med(lat[1]) < 60, 'key press to screen', `P1 median ${med
 // (typed with their characters, the way a real keyboard sends them)
 const typed = async (code, text) => { await call('Input.dispatchKeyEvent', { type: 'keyDown', code, key: text === ' ' ? ' ' : 'Enter', text, unmodifiedText: text, windowsVirtualKeyCode: VK[code], nativeVirtualKeyCode: VK[code] }, sid); await sleep(40); await key(code, 'keyUp'); };
 const codeBefore = await text('roomCode');
-await ev(`document.getElementById('newRoomBtn').focus()`);
+await ev(`document.getElementById('onlineBtn').focus()`);
 const f0 = (await look()).locked;
 await typed('Space', ' '); await sleep(150); await typed('Enter', String.fromCharCode(13)); await sleep(250);
 const f1 = (await look()).locked;
-ok((await text('roomCode')) === codeBefore && (await text('localBtn')) === 'BACK TO ONLINE' && f1 - f0 === 8, 'with a button focused, Space and Enter still drop pieces and do not press the button', `locked cells ${f0} -> ${f1}`);
+ok((await text('roomCode')) === codeBefore && (await isLocal()) && f1 - f0 === 8, 'with BACK TO ONLINE focused, Space and Enter still drop pieces and do not press it', `locked cells ${f0} -> ${f1}`);
 await ev(`document.activeElement.blur()`);
 
 // ---- hard drops lock 4 cells each; rotate and hold work ----
@@ -165,8 +167,49 @@ await sleep(100);
 const s2 = await look();
 ok(inHalf(s1.p[0], 0) && inHalf(s2.p[1], 1), 'Split field: each player is stopped at the middle', `P1 pushed right: columns ${s1.p[0].map((a) => a[0])}; P2 pushed left: columns ${s2.p[1].map((a) => a[0])}`);
 ok(/P1: LEFT HALF/.test(await text('modeBanner')), 'Split banner names both halves');
-await ev(`document.getElementById('modeDuo').click()`); await sleep(200);
-ok(/one keyboard/.test(await text('roomMsg')) && await ev(`document.getElementById('modeSplit').classList.contains('active')`), 'a mode that needs two devices is refused with a message');
+
+// ---- the other four modes work on one keyboard too ----
+const one = (v) => [...v.p[0], ...v.p[1]];
+await click('modeDuo'); await sleep(400);
+v = await look();
+ok(one(v).length === 4 && /P1: MOVE/.test(await text('modeBanner')), 'Duo: one shared piece, banner says who does what', await text('modeBanner'));
+let dx = minX(one(v));
+await tap('ArrowLeft'); await tap('ArrowRight'); await sleep(80);
+ok(minX(one(await look())) === dx, "Duo: player 2's arrow keys do not move the piece");
+await tap('KeyA'); await sleep(80);
+ok(minX(one(await look())) === dx - 1, "Duo: player 1's A moves it");
+const shapeOf = (v) => { const c = one(v); const mx = minX(c), my = Math.min(...c.map((a) => a[1])); return JSON.stringify(c.map(([x, y]) => [x - mx, y - my]).sort()); };
+let turned = false;
+for (let i = 0; i < 4 && !turned; i++) { const before = shapeOf(await look()); await tap('ArrowUp'); await sleep(80); turned = shapeOf(await look()) !== before; if (!turned) { await tap('Space'); await sleep(150); } } // an O piece looks the same turned: drop it and try the next
+ok(turned, "Duo: player 2's Up rotates it");
+const dl0 = (await look()).locked; await tap('Enter'); await sleep(120); const dl1 = (await look()).locked; await tap('Space'); await sleep(150); const dl2 = (await look()).locked;
+ok(dl1 === dl0 && dl2 === dl0 + 4, 'Duo: only player 1 can hard-drop', `Enter ${dl0}->${dl1}, Space ${dl1}->${dl2}`);
+ok(await ev(`!document.getElementById('controlsLocalDuo').hidden && document.getElementById('controlsLocalAll').hidden`), 'Duo: the controls panel shows the split keys');
+
+await click('modeRelay'); await sleep(400);
+v = await look();
+ok(one(v).length === 4 && /PLAYER 1'S TURN/.test(await text('modeBanner')), 'Relay: one piece, player 1 starts', await text('modeBanner'));
+dx = minX(one(v));
+await tap('ArrowLeft'); await sleep(80);
+ok(minX(one(await look())) === dx, "Relay: the waiting player's keys do nothing");
+await tap('KeyD'); await sleep(80);
+ok(minX(one(await look())) === dx + 1, 'Relay: the player whose turn it is moves the piece');
+await tap('Space'); await sleep(200);
+v = await look();
+ok(/PLAYER 2'S TURN/.test(await text('modeBanner')) && v.p[1].length === 4 && v.p[0].length === 0, "Relay: after the drop it is player 2's turn, with a piece in their colour", await text('modeBanner'));
+dx = minX(one(v));
+await tap('KeyA'); await sleep(80); const stay = minX(one(await look()));
+await tap('ArrowLeft'); await sleep(80);
+ok(stay === dx && minX(one(await look())) === dx - 1, 'Relay: now only the arrow keys work');
+
+await click('modeGarbage'); await sleep(400);
+v = await look();
+ok(v.p[0].length >= 3 && v.p[1].length === 4 && /NEXT GARBAGE IN \d+s/.test(await text('modeBanner')), 'Garbage Survival: both pieces and the countdown', await text('modeBanner'));
+
+await click('modeArchitect'); await sleep(400);
+v = await look();
+ok(v.p[0].length >= 3 && v.p[1].length === 4 && /LEVEL 1/.test(await text('modeBanner')), 'Architect: both pieces and the first shape', await text('modeBanner'));
+await click('modeSplit'); await sleep(400);
 
 // ---- the game waits while the tab is hidden ----
 const h0 = await look();
@@ -180,10 +223,10 @@ const rowsOf = (v) => JSON.stringify([...v.p[0], ...v.p[1]].map((c) => c[1]).sor
 ok(rowsOf(h0) === rowsOf(h1) && (rowsOf(h2) !== rowsOf(h1) || h2.locked !== h1.locked), 'a hidden tab pauses the local game; it carries on when the tab is back');
 
 // ---- back to online ----
-await ev(`document.getElementById('localBtn').focus(); document.getElementById('localBtn').click()`); await sleep(400);
+await ev(`document.getElementById('onlineBtn').focus(); document.getElementById('onlineBtn').click()`); await sleep(400);
 await typed('Enter', String.fromCharCode(13)); await sleep(300);
-ok((await text('localBtn')) === 'SAME KEYBOARD', 'Enter after BACK TO ONLINE does not jump back into local co-op');
-ok(/Share code/.test(await text('statusLine')) && (await text('localBtn')) === 'SAME KEYBOARD', 'BACK TO ONLINE returns to the waiting room', await text('statusLine'));
+ok(!(await isLocal()), 'Enter after BACK TO ONLINE does not jump back into local co-op');
+ok(/Share code/.test(await text('statusLine')) && !(await isLocal()), 'BACK TO ONLINE returns to the waiting room', await text('statusLine'));
 v = await look();
 ok(v.p[0].length + v.p[1].length === 0, 'no local pieces left on the board');
 await tap('ArrowLeft'); await tap('Space'); await sleep(200);
@@ -198,7 +241,7 @@ friend.on('message', (d) => { const m = JSON.parse(d); if (m.type === 'state') f
 await new Promise((r) => friend.on('open', r));
 friend.send(JSON.stringify({ type: 'join', code }));
 await sleep(800);
-ok((await text('localBtn')) === 'SAME KEYBOARD' && /Playing/.test(await text('statusLine')), 'friend joins by code during a local game: the page switches to the online game', await text('statusLine'));
+ok(!(await isLocal()) && /Playing/.test(await text('statusLine')), 'friend joins by code during a local game: the page switches to the online game', await text('statusLine'));
 ok(/friend joined/i.test(await text('roomMsg')), 'and says why', await text('roomMsg'));
 const x0 = friendState?.players[0]?.piece?.x;
 await tap('ArrowLeft'); await sleep(250);
@@ -207,7 +250,7 @@ ok(friendState?.running && friendState.players[0].piece.x === x0 - 1, 'arrow key
 // ---- SAME KEYBOARD pressed while a friend is in the room ----
 await ev(`document.getElementById('localBtn').click()`); // the confirm box is accepted automatically
 await sleep(2500);
-ok((await text('localBtn')) === 'BACK TO ONLINE' && /Two players on this keyboard/.test(await text('statusLine')), 'leaving an online game for the keyboard: stays in local co-op', await text('statusLine'));
+ok((await isLocal()) && /Two players on this keyboard/.test(await text('statusLine')), 'leaving an online game for the keyboard: stays in local co-op', await text('statusLine'));
 ok(friendState && friendState.playerCount === 1 && !friendState.running, 'the friend is left in a waiting room, not with a frozen partner', `players=${friendState?.playerCount} running=${friendState?.running}`);
 v = await look();
 ok(v.p[0].length + v.p[1].length >= 4, 'local pieces are on screen again');
@@ -225,12 +268,12 @@ const card = await ev(`new Promise((resolve) => {
 ok(card.length > 20000, 'SHARE RESULT makes a picture after a local game', `${Math.round(card.length / 1024)} KB`);
 if (process.env.SHOT && card) fs.writeFileSync(process.env.SHOT.replace('.png', '-card.png'), Buffer.from(card.split(',')[1], 'base64'));
 friend.close();
-await ev(`document.getElementById('localBtn').click()`); await sleep(300);
+await click('onlineBtn'); await sleep(300);
 
 // ---- stats ----
 await sleep(300);
 const day = Object.values((await (await fetch(`http://127.0.0.1:${PORT}/stats?key=localtest&format=json`)).json()).days).at(-1);
-ok(day.modes?.localshared?.rounds >= 2 && day.modes?.localshared?.finished >= 1 && day.modes?.localsplit?.rounds === 1 && day.rounds === 1, 'stats count local rounds under their own names (the one online round is the friend joining)', JSON.stringify(day.modes));
+ok(day.modes?.localshared?.rounds >= 2 && day.modes?.localshared?.finished >= 1 && ['localsplit', 'localduo', 'localrelay', 'localgarbage', 'localarchitect'].every((m) => day.modes?.[m]?.rounds >= 1) && day.rounds === 1, 'stats count local rounds under their own names (the one online round is the friend joining)', JSON.stringify(day.modes));
 const errLines = serverLog.split(String.fromCharCode(10)).filter((l) => / ERR |uncaughtException|TypeError|RangeError/.test(l));
 ok(errLines.length === 0, 'no server errors', errLines[0] || '');
 

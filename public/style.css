@@ -124,12 +124,6 @@ html, body {
 
 .btn.ghost { background: transparent; }
 .btn[hidden] { display: none; }
-/* Local co-op: only the modes that work on one keyboard are offered. */
-.local-mode #modeGarbage, .local-mode #modeRelay, .local-mode #modeDuo, .local-mode #modeArchitect { display: none; }
-/* ...and the two that are left stay button-sized instead of stretching across the bar. */
-.local-mode .mode-bar { justify-content: center; }
-.local-mode .mode-toggle { flex: 0 1 auto; }
-.local-mode .mode-btn { flex: 0 0 170px; }
 
 .room-msg {
   flex-basis: 100%;

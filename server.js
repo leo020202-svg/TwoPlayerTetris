@@ -7,6 +7,7 @@ import crypto from 'crypto';
 import nodemailer from 'nodemailer';
 import { WebSocketServer } from 'ws';
 import { createStats } from './stats.js';
+import { pickSilhouette } from './public/architect.js';
 import {
   COLS, ROWS, COLOR_INDEX, TYPES,
   pieceCells, collides, ghostCells,
@@ -391,96 +392,6 @@ const GAME_ACTIONS = new Set(['left', 'right', 'down', 'rotate', 'drop', 'hold']
 const GARBAGE_INTERVAL_MS = 10000;
 const GARBAGE_COLOR = 8;
 const SPLIT_DIVIDER_COL = 5;
-
-const ARCHITECT_LEVELS = [
-  { name: 'tiny block', pattern: [
-    '..........', '..........', '..........', '..........',
-    '..........', '..........', '..........', '..........',
-    '..........', '..........', '..........', '..........',
-    '..........', '..........', '..........', '..........',
-    '..........', '....##....', '....##....', '..........',
-  ]},
-  { name: 'small T', pattern: [
-    '..........', '..........', '..........', '..........',
-    '..........', '..........', '..........', '..........',
-    '..........', '..........', '..........', '..........',
-    '..........', '..........', '..........', '..........',
-    '...###....', '....#.....', '....#.....', '..........',
-  ]},
-  { name: 'plus', pattern: [
-    '..........', '..........', '..........', '..........',
-    '..........', '..........', '..........', '..........',
-    '..........', '..........', '..........', '..........',
-    '..........', '..........', '..........', '....#.....',
-    '...###....', '....#.....', '..........', '..........',
-  ]},
-  { name: 'small house', pattern: [
-    '..........', '..........', '..........', '..........',
-    '..........', '..........', '..........', '..........',
-    '..........', '..........', '..........', '..........',
-    '..........', '....#.....', '...###....', '..#####...',
-    '..#...#...', '..#####...', '..........', '..........',
-  ]},
-  { name: 'diamond', pattern: [
-    '..........', '..........', '..........', '..........',
-    '..........', '..........', '..........', '..........',
-    '..........', '..........', '..........', '..........',
-    '..........', '....#.....', '...###....', '..#####...',
-    '...###....', '....#.....', '..........', '..........',
-  ]},
-  { name: 'small heart', pattern: [
-    '..........', '..........', '..........', '..........',
-    '..........', '..........', '..........', '..........',
-    '..........', '..........', '..........', '..........',
-    '..#.#.....', '.#####....', '.#####....', '..###.....',
-    '...#......', '..........', '..........', '..........',
-  ]},
-  { name: 'arrow', pattern: [
-    '..........', '..........', '..........', '..........',
-    '..........', '..........', '..........', '..........',
-    '..........', '..........', '....##....', '...####...',
-    '..######..', '.########.', '....##....', '....##....',
-    '....##....', '....##....', '....##....', '..........',
-  ]},
-  { name: 'letter A', pattern: [
-    '..........', '..........', '..........', '..........',
-    '..........', '..........', '..........', '..........',
-    '..........', '....##....', '...####...', '..##..##..',
-    '..##..##..', '..######..', '..######..', '..##..##..',
-    '..##..##..', '..##..##..', '..........', '..........',
-  ]},
-  { name: 'heart', pattern: [
-    '..........', '..........', '..........', '..........',
-    '..........', '..........', '..........', '..........',
-    '..##.##...', '.#######..', '.#######..', '.#######..',
-    '..#####...', '...###....', '....#.....', '..........',
-    '..........', '..........', '..........', '..........',
-  ]},
-  { name: 'smiley', pattern: [
-    '..........', '..........', '..........', '..........',
-    '..........', '..........', '..........', '..########',
-    '.#........', '#.........', '#..#...#..', '#.........',
-    '#.#.....#.', '#..#####..', '.#........', '..########',
-    '..........', '..........', '..........', '..........',
-  ]},
-];
-
-function silhouetteCells(pattern) {
-  const cells = [];
-  for (let y = 0; y < pattern.length; y++) {
-    const row = pattern[y];
-    for (let x = 0; x < row.length; x++) {
-      if (row[x] === '#') cells.push([x, y]);
-    }
-  }
-  return cells;
-}
-
-function pickSilhouette(level) {
-  const idx = (Math.max(1, level || 1) - 1) % ARCHITECT_LEVELS.length;
-  const lvl = ARCHITECT_LEVELS[idx];
-  return { name: lvl.name, cells: silhouetteCells(lvl.pattern) };
-}
 
 function silhouetteProgress(room) {
   if (!room.silhouette) return { filled: 0, total: 0 };
@@ -1191,9 +1102,9 @@ wss.on('connection', (ws, req) => {
     // A round of local co-op (two players on one keyboard) started or ended in the page.
     if (msg.type === 'localRound') {
       const now = Date.now();
-      // An end and the next start arrive together, so allow a few per 10 s rather than one per second.
+      // An end and the next start arrive together, so allow 20 per 10 s (flicking through the modes) rather than one per second.
       ws.localRoundTimes = (ws.localRoundTimes || []).filter((t) => now - t < 10_000);
-      if (!ws.internal && ws.localRoundTimes.length < 6) { ws.localRoundTimes.push(now); stats.localRound(msg.what, msg.mode, msg.ms); }
+      if (!ws.internal && ws.localRoundTimes.length < 20) { ws.localRoundTimes.push(now); stats.localRound(msg.what, msg.mode, msg.ms); }
       return;
     }
     if (msg.type === 'health') {

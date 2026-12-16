@@ -18,7 +18,7 @@
 
 ## Facts
 - Players: exactly 2 per room
-- Same keyboard: two players can also share one keyboard on one computer (SAME KEYBOARD button; Shared field and Split field), with no room code
+- Local co-op: two players can also share one keyboard on one computer (PLAY ON THIS KEYBOARD button; all six modes), with no room code
 - Price: free, no ads, no account
 - Platforms: any modern browser; keyboard controls on desktop, on-screen buttons on phones and tablets
 - Rules: 7-bag randomizer, ghost piece, 3-piece preview, one hold per piece

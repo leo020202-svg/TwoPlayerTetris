@@ -58,6 +58,7 @@ const emptyDay = () => ({
 });
 
 const MODE_FIELDS = ['picked', 'rounds', 'finished', 'playMs'];
+const LOCAL_ROUND_MODES = ['shared', 'split', 'garbage', 'relay', 'duo', 'architect']; // local co-op, counted as local<mode>
 
 // How the game runs on players' devices (since 16 Dec 2026), split phone / computer.
 const HEALTH_FIELDS = ['reports', 'errors', 'corrections', 'moves', 'reconnects', 'longTasks', 'pings', 'pingMsSum'];
@@ -270,7 +271,7 @@ export function createStats({ file, ownHosts, saveMs = 30_000, keepDays = 400, l
     // Local co-op rounds (one keyboard, no server game), reported by the page.
     // Counted under their own mode names; never in the best scores.
     localRound(what, mode, ms) {
-      if (mode !== 'shared' && mode !== 'split') return;
+      if (!LOCAL_ROUND_MODES.includes(mode)) return;
       const m = modeCounts(currentDay(), `local${mode}`);
       if (what === 'start') add(m, 'rounds');
       else if (what === 'end') { add(m, 'finished'); add(m, 'playMs', Math.max(0, Math.min(MAX_ROUND_MS, Math.round(ms) || 0))); }
@@ -364,7 +365,7 @@ function playerSummary(state) {
 }
 
 const hours = (ms) => (ms / 3_600_000).toLocaleString('en-US', { maximumFractionDigits: 1 });
-const MODE_NAMES = { shared: 'Shared', split: 'Split', garbage: 'Garbage', relay: 'Relay', duo: 'Duo Controls', architect: 'Architect', localshared: 'Same keyboard: Shared', localsplit: 'Same keyboard: Split' };
+const MODE_NAMES = { shared: 'Shared', split: 'Split', garbage: 'Garbage', relay: 'Relay', duo: 'Duo Controls', architect: 'Architect', localshared: 'Local co-op: Shared', localsplit: 'Local co-op: Split', localgarbage: 'Local co-op: Garbage', localrelay: 'Local co-op: Relay', localduo: 'Local co-op: Duo Controls', localarchitect: 'Local co-op: Architect' };
 
 const sorted = (counts) => Object.entries(counts).sort((a, b) => b[1] - a[1]);
 
