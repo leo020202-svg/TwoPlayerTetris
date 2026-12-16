@@ -320,7 +320,8 @@ function onServerMessage(e) {
     reconnectTries = 0;
     if (wasOffline) {
       health.reconnects++;
-      setRoomMsg(msg.resumed ? 'Reconnected' : 'Reconnected, but your old room had closed. This is a new room.', msg.resumed ? 'info' : 'error');
+      // During local co-op the connection is only in the background: say nothing.
+      if (!localGame) setRoomMsg(msg.resumed ? 'Reconnected' : 'Reconnected, but your old room had closed. This is a new room.', msg.resumed ? 'info' : 'error');
       if (msg.resumed) setTimeout(() => setRoomMsg(''), 2500);
     }
     myId = msg.id;
@@ -328,8 +329,8 @@ function onServerMessage(e) {
     myCode = msg.code;
     roomCodeEl.textContent = myCode;
     if (myCode === inviteCode) inviteJoinPending = false;
-    document.getElementById('p1You').hidden = mySlot !== 0;
-    document.getElementById('p2You').hidden = mySlot !== 1;
+    document.getElementById('p1You').hidden = !!localGame || mySlot !== 0;
+    document.getElementById('p2You').hidden = !!localGame || mySlot !== 1;
     myPredicted = null;
     myPid = null;
     inputSeq = 0;
@@ -354,7 +355,8 @@ function onServerMessage(e) {
     if (localGame) {
       // Playing on one keyboard: the online room waits in the background, unless
       // the friend it was waiting for arrives.
-      if (msg.playerCount === 2 && msg.running && Date.now() - localEnteredAt > 1500) leaveLocal('Your friend joined, so the online game started.');
+      // (Last messages from a room we just walked out of don't count.)
+      if (msg.playerCount === 2 && msg.running && msg.code !== localLeftCode) leaveLocal('Your friend joined, so the online game started.');
       return;
     }
     applyState(msg);
@@ -931,7 +933,7 @@ function localKeyDown(e) {
   if (!e.code.startsWith('Shift')) e.preventDefault();
   if (e.repeat) return;
   const [slot, action] = m;
-  const run = () => { if (localGame?.act(slot, action)) health.moves++; };
+  const run = () => { localGame?.act(slot, action); }; // not counted in the health report's moves: those are for online play
   if (action === 'left' || action === 'right') startRepeat(`local${slot}${action}`, action, false, run);
   else if (action === 'down') startRepeat(`local${slot}down`, action, true, run);
   else run();
@@ -963,15 +965,15 @@ function localPartnerColor(mine) {
   return DEFAULT_PLAYER_COLORS[1].toLowerCase() === String(mine).toLowerCase() ? DEFAULT_PLAYER_COLORS[0] : DEFAULT_PLAYER_COLORS[1];
 }
 
-let localEnteredAt = 0;
+let localLeftCode = null; // the online room left behind when local co-op started with a friend in it
 function enterLocal() {
   if (localGame || isTouchDevice) return;
   if (state?.playerCount === 2) {
     // A friend is in the online room: leave it for a fresh room, so they aren't left with a frozen partner.
     if (!confirm('Leave the online game with your friend and play on this keyboard?')) return;
+    localLeftCode = state.code;
     send({ type: 'newRoom' });
-  }
-  localEnteredAt = Date.now();
+  } else localLeftCode = null;
   stopAllRepeats();
   localGame = createLocalGame({ onChange: applyState });
   document.body.classList.add('local-mode');
