@@ -97,6 +97,7 @@
         <button type="submit" class="btn primary">JOIN</button>
       </form>
       <button type="button" id="newRoomBtn" class="btn ghost">NEW ROOM</button>
+      <button type="button" id="localBtn" class="btn ghost" aria-pressed="false" title="Two players on one keyboard, no second device needed">SAME KEYBOARD</button>
       <div class="name-group">
         <label for="nameInput" class="room-label">NAME</label>
         <input id="nameInput" name="name" maxlength="20" placeholder="Anonymous" autocomplete="nickname" />
@@ -205,6 +206,11 @@
           <div class="ctrl-row"><kbd>Space</kbd> hard drop <kbd>C</kbd> or <kbd>Shift</kbd> hold</div>
           <div class="ctrl-row muted">WASD also works. On a phone or tablet, use the on-screen buttons under the board. After a game over, press <kbd>R</kbd> or <kbd>Enter</kbd> (or tap the board) to restart.</div>
         </div>
+        <div id="controlsLocal" hidden>
+          <div class="ctrl-row"><span class="p1tag">P1</span> <kbd>A</kbd><kbd>D</kbd> move <kbd>W</kbd> rotate <kbd>S</kbd> soft drop <kbd>Space</kbd> hard drop <kbd>C</kbd>/left <kbd>Shift</kbd> hold</div>
+          <div class="ctrl-row"><span class="p2tag">P2</span> <kbd>&larr;</kbd><kbd>&rarr;</kbd> move <kbd>&uarr;</kbd> rotate <kbd>&darr;</kbd> soft drop <kbd>Enter</kbd> hard drop right <kbd>Shift</kbd> hold</div>
+          <div class="ctrl-row muted">Two players, one keyboard. Shared field and Split field work this way. Press <kbd>R</kbd> after a game over to restart, or BACK TO ONLINE to play with a friend on another device.</div>
+        </div>
         <div id="controlsDuo" hidden>
           <div class="ctrl-row"><span class="p1tag">P1</span> <kbd>&larr;</kbd><kbd>&rarr;</kbd> move <kbd>&darr;</kbd> soft drop <kbd>Space</kbd> hard drop</div>
           <div class="ctrl-row"><span class="p2tag">P2</span> <kbd>&uarr;</kbd> rotate <kbd>&darr;</kbd> soft drop <kbd>C</kbd>/<kbd>Shift</kbd> hold</div>
@@ -301,10 +307,10 @@
         <dd>Yes. It runs in any modern mobile browser, and phones and tablets get on-screen buttons for move, rotate, soft drop, hard drop and hold. A keyboard is still the quickest way to play.</dd>
 
         <dt>Can we play on the same computer?</dt>
-        <dd>Each player joins from their own device and browser, so you can play in the same room or across the world. Every room holds exactly two players.</dd>
+        <dd>Yes. Press SAME KEYBOARD and two people share one keyboard: player 1 uses W, A, S, D and Space, player 2 uses the arrow keys and Enter. Shared field and Split field work this way, with no second device and no room code. To play from two devices instead, each player opens the page and one sends the other the room code.</dd>
 
         <dt>What happens if my friend disconnects?</dt>
-        <dd>The round stops and the board resets. When they rejoin with the same code — or someone new joins — a fresh game starts.</dd>
+        <dd>The game pauses and waits for them. If their connection comes back within about 45 seconds, the round carries on where it stopped; if not, the round ends and a fresh game starts when someone joins with the code.</dd>
       </dl>
     </section>
 

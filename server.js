@@ -1188,6 +1188,14 @@ wss.on('connection', (ws, req) => {
       if (typeof msg.t === 'number' && ws.readyState === 1 && now - (ws.lastRtt || 0) >= 5_000) { ws.lastRtt = now; ws.send(JSON.stringify({ type: 'rtt', t: msg.t })); }
       return;
     }
+    // A round of local co-op (two players on one keyboard) started or ended in the page.
+    if (msg.type === 'localRound') {
+      const now = Date.now();
+      // An end and the next start arrive together, so allow a few per 10 s rather than one per second.
+      ws.localRoundTimes = (ws.localRoundTimes || []).filter((t) => now - t < 10_000);
+      if (!ws.internal && ws.localRoundTimes.length < 6) { ws.localRoundTimes.push(now); stats.localRound(msg.what, msg.mode, msg.ms); }
+      return;
+    }
     if (msg.type === 'health') {
       const now = Date.now();
       if (!ws.internal && now - (ws.lastHealth || 0) >= 30_000) { ws.lastHealth = now; stats.health(msg, ws.isPhone); }

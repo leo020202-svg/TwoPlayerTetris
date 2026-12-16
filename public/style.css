@@ -99,6 +99,10 @@ html, body {
 .btn.primary:hover { background: #7fdaff; border-color: #7fdaff; }
 
 .btn.ghost { background: transparent; }
+.btn[hidden] { display: none; }
+/* Local co-op: the modes that need two devices are greyed out. */
+.local-mode #modeGarbage, .local-mode #modeRelay, .local-mode #modeDuo, .local-mode #modeArchitect { opacity: 0.35; }
+.local-mode #localBtn { border-color: #4ccfff; color: #4ccfff; }
 
 .room-msg {
   flex-basis: 100%;

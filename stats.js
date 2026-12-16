@@ -267,6 +267,17 @@ export function createStats({ file, ownHosts, saveMs = 30_000, keepDays = 400, l
       dirty = true;
     },
 
+    // Local co-op rounds (one keyboard, no server game), reported by the page.
+    // Counted under their own mode names; never in the best scores.
+    localRound(what, mode, ms) {
+      if (mode !== 'shared' && mode !== 'split') return;
+      const m = modeCounts(currentDay(), `local${mode}`);
+      if (what === 'start') add(m, 'rounds');
+      else if (what === 'end') { add(m, 'finished'); add(m, 'playMs', Math.max(0, Math.min(MAX_ROUND_MS, Math.round(ms) || 0))); }
+      else return;
+      dirty = true;
+    },
+
     // A game page's minute report: errors, piece corrections, reconnects, freezes, pings.
     health(msg, phone) {
       const day = currentDay();
@@ -353,7 +364,7 @@ function playerSummary(state) {
 }
 
 const hours = (ms) => (ms / 3_600_000).toLocaleString('en-US', { maximumFractionDigits: 1 });
-const MODE_NAMES = { shared: 'Shared', split: 'Split', garbage: 'Garbage', relay: 'Relay', duo: 'Duo Controls', architect: 'Architect' };
+const MODE_NAMES = { shared: 'Shared', split: 'Split', garbage: 'Garbage', relay: 'Relay', duo: 'Duo Controls', architect: 'Architect', localshared: 'Same keyboard: Shared', localsplit: 'Same keyboard: Split' };
 
 const sorted = (counts) => Object.entries(counts).sort((a, b) => b[1] - a[1]);
 

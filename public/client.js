@@ -1,3 +1,4 @@
+import { createLocalGame, LOCAL_MODES } from './local.js';
 import {
   COLS, ROWS, COLOR_INDEX,
   pieceCells, ghostCells,
@@ -115,6 +116,8 @@ const modeDuoBtn = document.getElementById('modeDuo');
 const modeArchitectBtn = document.getElementById('modeArchitect');
 const modeBannerEl = document.getElementById('modeBanner');
 const controlsDefaultEl = document.getElementById('controlsDefault');
+const controlsLocalEl = document.getElementById('controlsLocal');
+const localBtn = document.getElementById('localBtn');
 const controlsDuoEl = document.getElementById('controlsDuo');
 const modeBlurbEl = document.getElementById('modeBlurb');
 const gameAreaEl = document.querySelector('.gameArea');
@@ -161,6 +164,7 @@ function buildColorSwatches() {
 
 function pickColor(c) {
   chosenColor = c;
+  if (localGame) { localGame.setColor(0, c); localGame.setColor(1, localPartnerColor(c)); }
   localStorage.setItem('tetrisPlayerColor', c);
   for (const el of colorSwatchesEl.querySelectorAll('.color-swatch')) {
     el.classList.toggle('selected', el.dataset.color === c);
@@ -213,6 +217,8 @@ let reconnectTimer = null;
 let reconnectTries = 0;
 let gaveUp = false;
 let everConnected = false;
+let localGame = null;   // the local co-op engine while two people play on this keyboard
+let serverState = null; // the online room's latest state, kept while local co-op is on
 
 // ---- health report: how the game runs on this device (no personal data) ----
 // Counts since the last report; sent to the server every minute while connected.
@@ -344,9 +350,23 @@ function onServerMessage(e) {
       : msg.message, 'error');
     inviteJoinPending = false;
   } else if (msg.type === 'state') {
+    serverState = msg;
+    if (localGame) {
+      // Playing on one keyboard: the online room waits in the background, unless
+      // the friend it was waiting for arrives.
+      if (msg.playerCount === 2 && msg.running && Date.now() - localEnteredAt > 1500) leaveLocal('Your friend joined, so the online game started.');
+      return;
+    }
+    applyState(msg);
+  }
+}
+
+// Take a game state (from the server, or from the local co-op engine) and show it.
+function applyState(msg) {
+  {
     state = msg;
     applyModeLayout(state.mode);
-    if (state.code && state.code !== myCode) {
+    if (!state.local && state.code && state.code !== myCode) {
       myCode = state.code;
       roomCodeEl.textContent = myCode;
     }
@@ -384,6 +404,7 @@ function onServerMessage(e) {
     }
     if ((state.running && !lastWasRunning) || state.mode !== roundMode) { roundStartAt = Date.now(); roundMode = state.mode; }
     lastWasRunning = !!state.running;
+    if (state.local && state.gameOver) reportLocalRound('end');
     reconcileMyPiece();
     setupLocalGravity();
     resolveLocalOverlapIfNeeded();
@@ -410,8 +431,10 @@ function applyModeLayout(mode) {
   }[mode];
   if (activeBtn) { activeBtn.classList.add('active'); activeBtn.setAttribute('aria-pressed', 'true'); }
 
-  controlsDefaultEl.hidden = mode === 'duo';
-  controlsDuoEl.hidden = mode !== 'duo';
+  const local = !!state?.local;
+  controlsDefaultEl.hidden = local || mode === 'duo';
+  controlsDuoEl.hidden = local || mode !== 'duo';
+  if (controlsLocalEl) controlsLocalEl.hidden = !local;
 
   modeBlurbEl.textContent = MODE_BLURBS[mode] || '';
 }
@@ -435,6 +458,7 @@ function halfBoundsForSlot(slot) {
 }
 
 function reconcileMyPiece() {
+  if (state?.local) { myPredicted = null; clearPendingDrop(); return; } // nothing to predict: the game runs right here
   if (state?.mode === 'duo') {
     // One shared piece that the server moves. To make my own keys show at once,
     // take the server's piece and put back on top every move of mine it has not
@@ -627,6 +651,15 @@ newRoomBtn.addEventListener('click', () => {
 // Changing mode restarts the game for both players, so ask first if a game
 // with something on the board is under way.
 function pickMode(mode) {
+  if (localGame) {
+    if (!LOCAL_MODES.includes(mode)) { setRoomMsg('On one keyboard you can play Shared field and Split field. The other modes need two devices.', 'info'); return; }
+    if (state?.mode === mode) return;
+    const underWay = state?.running && (state.score > 0 || state.board?.some(row => row.some(v => v)));
+    if (underWay && !confirm('Switch mode? This ends the current game.')) return;
+    setRoomMsg('');
+    startLocalRound(mode);
+    return;
+  }
   if (state?.mode === mode) return;
   const gameUnderWay = state?.running && state.playerCount === 2
     && (state.score > 0 || state.board?.some(row => row.some(v => v)));
@@ -774,14 +807,14 @@ function doMove(action) {
   if (moved) scheduleRender();
 }
 
-function startRepeat(key, action, softDrop = false) {
+function startRepeat(key, action, softDrop = false, run = () => doMove(action)) {
   stopRepeat(key);
-  doMove(action);
+  run();
   const delay = softDrop ? SOFT_DROP_REPEAT : DAS_MS;
   keyTimers[key] = {
     timeout: setTimeout(() => {
       keyTimers[key] = {
-        interval: setInterval(() => doMove(action), softDrop ? SOFT_DROP_REPEAT : ARR_MS),
+        interval: setInterval(run, softDrop ? SOFT_DROP_REPEAT : ARR_MS),
       };
     }, delay),
   };
@@ -800,6 +833,7 @@ function stopAllRepeats() { for (const k of Object.keys(keyTimers)) stopRepeat(k
 document.addEventListener('keydown', (e) => {
   const tag = document.activeElement?.tagName;
   if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+  if (localGame) { localKeyDown(e); return; }
   if (state?.gameOver && (e.key === 'Enter' || e.key === 'r' || e.key === 'R')) {
     send({ type: 'restart' }); return;
   }
@@ -819,6 +853,8 @@ document.addEventListener('keydown', (e) => {
 });
 
 document.addEventListener('keyup', (e) => {
+  const lk = LOCAL_KEYS[e.code];
+  if (lk) stopRepeat(`local${lk[0]}${lk[1]}`);
   const k = e.key;
   if (k === 'ArrowLeft'  || k === 'a' || k === 'A') stopRepeat('L');
   else if (k === 'ArrowRight' || k === 'd' || k === 'D') stopRepeat('R');
@@ -870,8 +906,105 @@ function canRestartNow() {
 }
 
 canvas1.addEventListener('pointerdown', () => {
-  if (state?.gameOver && canRestartNow()) send({ type: 'restart' });
+  if (!state?.gameOver || !canRestartNow()) return;
+  if (localGame) startLocalRound(); else send({ type: 'restart' });
 });
+
+// ---- local co-op: two players on this keyboard, no second device ----
+// Player 1 has the left side of the keyboard, player 2 the arrow keys.
+const LOCAL_KEYS = {
+  KeyA: [0, 'left'], KeyD: [0, 'right'], KeyS: [0, 'down'], KeyW: [0, 'rotate'], Space: [0, 'drop'], KeyC: [0, 'hold'], ShiftLeft: [0, 'hold'],
+  ArrowLeft: [1, 'left'], ArrowRight: [1, 'right'], ArrowDown: [1, 'down'], ArrowUp: [1, 'rotate'], Enter: [1, 'drop'], NumpadEnter: [1, 'drop'], ShiftRight: [1, 'hold'],
+};
+
+function localKeyDown(e) {
+  if (state?.gameOver) {
+    if (e.code === 'KeyR' || e.code === 'Enter' || e.code === 'NumpadEnter') {
+      e.preventDefault();
+      // Enter is also player 2's drop key: a press left over from playing must not restart.
+      if (!e.repeat && canRestartNow()) startLocalRound();
+    }
+    return;
+  }
+  const m = LOCAL_KEYS[e.code];
+  if (!m) return;
+  if (!e.code.startsWith('Shift')) e.preventDefault();
+  if (e.repeat) return;
+  const [slot, action] = m;
+  const run = () => { if (localGame?.act(slot, action)) health.moves++; };
+  if (action === 'left' || action === 'right') startRepeat(`local${slot}${action}`, action, false, run);
+  else if (action === 'down') startRepeat(`local${slot}down`, action, true, run);
+  else run();
+}
+
+// Tell the server a local round started or ended, only so the stats can count them.
+let localRoundOpen = false;
+function reportLocalRound(what) {
+  if (what === 'end' && !localRoundOpen) return;
+  localRoundOpen = what === 'start';
+  if (!ws || ws.readyState !== 1 || !state) return;
+  const msg = { type: 'localRound', what, mode: state.mode };
+  if (what === 'end') msg.ms = Math.max(0, Date.now() - (localGame?.startedAt || Date.now()));
+  ws.send(JSON.stringify(msg));
+}
+
+function startLocalRound(mode) {
+  if (!localGame) return;
+  reportLocalRound('end');
+  localGame.start(mode);
+  const mine = chosenColor || DEFAULT_PLAYER_COLORS[0];
+  localGame.setColor(0, mine);
+  localGame.setColor(1, localPartnerColor(mine));
+  reportLocalRound('start');
+}
+
+// Player 2 gets the usual second colour, or the first one if player 1 picked that.
+function localPartnerColor(mine) {
+  return DEFAULT_PLAYER_COLORS[1].toLowerCase() === String(mine).toLowerCase() ? DEFAULT_PLAYER_COLORS[0] : DEFAULT_PLAYER_COLORS[1];
+}
+
+let localEnteredAt = 0;
+function enterLocal() {
+  if (localGame || isTouchDevice) return;
+  if (state?.playerCount === 2) {
+    // A friend is in the online room: leave it for a fresh room, so they aren't left with a frozen partner.
+    if (!confirm('Leave the online game with your friend and play on this keyboard?')) return;
+    send({ type: 'newRoom' });
+  }
+  localEnteredAt = Date.now();
+  stopAllRepeats();
+  localGame = createLocalGame({ onChange: applyState });
+  document.body.classList.add('local-mode');
+  if (localBtn) { localBtn.textContent = 'BACK TO ONLINE'; localBtn.setAttribute('aria-pressed', 'true'); }
+  document.getElementById('p1You').hidden = true;
+  document.getElementById('p2You').hidden = true;
+  setRoomMsg('');
+  startLocalRound(LOCAL_MODES.includes(state?.mode) ? state.mode : 'shared');
+  localBtn?.blur(); // or Space / Enter would press the button instead of dropping a piece
+}
+
+function leaveLocal(message = '') {
+  if (!localGame) return;
+  reportLocalRound('end');
+  stopAllRepeats();
+  localGame.stop();
+  localGame = null;
+  document.body.classList.remove('local-mode');
+  if (localBtn) { localBtn.textContent = 'SAME KEYBOARD'; localBtn.setAttribute('aria-pressed', 'false'); }
+  document.getElementById('p1You').hidden = mySlot !== 0;
+  document.getElementById('p2You').hidden = mySlot !== 1;
+  lastWasGameOver = false;
+  lastWasRunning = false;
+  if (serverState) applyState(serverState);
+  else { state = null; ctx1.fillStyle = '#05080f'; ctx1.fillRect(0, 0, canvas1.width, canvas1.height); }
+  setRoomMsg(message, 'info');
+  if (message) setTimeout(() => setRoomMsg(''), 4000);
+}
+
+if (localBtn) {
+  if (isTouchDevice) localBtn.hidden = true; // phones have no keyboard for two
+  localBtn.addEventListener('click', () => { if (localGame) leaveLocal(); else enterLocal(); });
+}
 
 let renderScheduled = false;
 function scheduleRender() {
@@ -931,21 +1064,24 @@ function render() {
   }
 
   if (board) {
+    // Local co-op: both pieces belong to this screen, so both are drawn bright
+    // and straight from the game state.
+    const local = !!state.local;
     for (const p of pieces) {
-      const effective = p.isMe ? myPredicted : p.piece;
+      const effective = (p.isMe && !local) ? myPredicted : p.piece;
       if (!effective) continue;
       const color = playerColor(p.slot);
       for (const [x, y] of ghostCellsClamped(board, effective, p.slot)) {
         if (y < 0) continue;
-        drawGhost(ctx, x, y, color, BLOCK, !p.isMe);
+        drawGhost(ctx, x, y, color, BLOCK, !(p.isMe || local));
       }
     }
 
     for (const p of pieces) {
-      const effective = p.isMe ? myPredicted : p.piece;
+      const effective = (p.isMe && !local) ? myPredicted : p.piece;
       if (!effective) continue;
       const color = playerColor(p.slot);
-      const isMe = p.isMe;
+      const isMe = p.isMe || local;
       const fill = isMe ? color : hexToRgba(color, 0.55);
       const stroke = isMe ? '#fff' : hexToRgba(color, 0.35);
       for (const [x, y] of pieceCells(effective)) {
@@ -974,7 +1110,7 @@ function render() {
   }
 
   const friendAway = state.players.some(p => p.away && p.id !== myId);
-  if (offline) {
+  if (offline && !state.local) {
     overlayOn(ctx, c, 'CONNECTION LOST', gaveUp ? 'Refresh the page to play again' : 'Reconnecting…');
   }
   else if (state.paused) {
@@ -1097,7 +1233,7 @@ function updateModeBanner() {
       : 'Duo Controls';
     kind = 'duo';
   } else if (state.mode === 'split' && state.running) {
-    text = mySlot === 0 ? 'YOU: LEFT HALF' : mySlot === 1 ? 'YOU: RIGHT HALF' : 'Split';
+    text = state.local ? 'P1: LEFT HALF · P2: RIGHT HALF' : mySlot === 0 ? 'YOU: LEFT HALF' : mySlot === 1 ? 'YOU: RIGHT HALF' : 'Split';
     kind = mySlot === 0 ? 'relay-p1' : 'relay-p2';
   }
   modeBannerEl.textContent = text;
@@ -1226,6 +1362,12 @@ function updateHUD() {
   document.getElementById('p2Score').textContent = state?.players?.[state?.mode === 'duo' ? 0 : 1]?.score ?? 0;
 
   const parts = [];
+  if (state?.local) {
+    parts.push('Two players on this keyboard.');
+    parts.push(state.gameOver ? 'Game over — press R or Enter to restart.' : 'Player 1: W A S D and Space. Player 2: arrow keys and Enter.');
+    setStatus(parts.join(' '));
+    return;
+  }
   if (mySlot === 0 || mySlot === 1) {
     const colorName = (COLOR_NAMES[playerColor(mySlot).toLowerCase()] || '').toLowerCase();
     parts.push(`You are Player ${mySlot + 1}${colorName ? ` (${colorName})` : ''}.`);
