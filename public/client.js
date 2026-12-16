@@ -1154,7 +1154,8 @@ function showPlayMode(mode) {
   document.body.classList.toggle('local-mode', local);
   document.body.classList.toggle('bot-mode', mode === 'bot');
   const controls = document.getElementById('onlineControls'), note = document.getElementById('localNote'), botNote = document.getElementById('botNote');
-  if (controls) controls.hidden = local;
+  // Online: the three ways to play. Keyboard or bot game: one line of its own.
+  if (controls) controls.hidden = !!mode;
   if (note) note.hidden = !local;
   if (botNote) botNote.hidden = mode !== 'bot';
 }
@@ -1162,8 +1163,11 @@ function showPlayMode(mode) {
 const botBtn = document.getElementById('botBtn');
 botBtn?.addEventListener('click', enterBot);
 document.getElementById('botStopBtn')?.addEventListener('click', (e) => { leaveLocal(); e.currentTarget.blur(); });
+document.getElementById('botInvite')?.addEventListener('click', (e) => { copyBtn.click(); e.currentTarget.blur(); });
 // Shown over the waiting screen while nobody else is in the room.
 function updateBotButton() {
+  const code = document.getElementById('botCode');
+  if (code && myCode) code.textContent = myCode;
   if (!botBtn) return;
   botBtn.hidden = !!localGame || !state || state.running || state.playerCount >= 2 || state.players?.some((p) => p.away);
 }

@@ -109,8 +109,12 @@
         </div>
       </div>
       <div class="local-note" id="botNote" hidden>
-        <span>Playing with a bot. When a friend joins your room, the game switches to them.</span>
-        <button type="button" id="botStopBtn" class="link-btn">Stop</button>
+        <span class="who">Playing with a bot</span>
+        <span class="bot-invite"><span class="bot-invite-text">A friend can still join</span>
+          <button type="button" id="botInvite" class="btn primary">INVITE A FRIEND</button>
+          <span class="room-code" id="botCode" aria-label="Your room code">----</span>
+        </span>
+        <button type="button" id="botStopBtn" class="btn">STOP</button>
       </div>
       <div class="local-note" id="localNote" hidden>
         <span class="who">Local co-op</span>

@@ -40,6 +40,8 @@ html, body {
 .touch .ways { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .local-note { margin: 0; flex: 1; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 22px; font-size: 14px; color: #cfd4e6; }
 .local-note .who { color: #7a88b5; }
+.bot-invite { display: inline-flex; align-items: center; gap: 10px; }
+#botInvite { white-space: nowrap; }
 .local-note kbd { margin: 0 1px; }
 .local-note[hidden] { display: none; }
 .link-btn {
@@ -770,6 +772,8 @@ kbd {
 
 @media (max-width: 600px) {
   /* Phones: the ways to play stack, each centred. */
+  .bot-invite-text { display: none; }
+  #botNote { flex-direction: column; gap: 10px; }
   .ways, .touch .ways { grid-template-columns: 1fr; gap: 14px; }
   .way { padding: 0; }
   .way + .way { border-left: 0; }
