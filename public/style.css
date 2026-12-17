@@ -130,14 +130,26 @@ html, body {
 .btn.ghost { background: transparent; }
 .btn[hidden] { display: none; }
 
+/* Short notices ("Reconnected", "Invite link copied"...): float at the top centre
+   over the page, so nothing below moves when one appears. */
 .room-msg {
-  flex-basis: 100%;
+  position: fixed;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 50;
+  max-width: calc(100vw - 24px);
+  padding: 8px 14px;
+  background: #0e1628;
+  border: 1px solid rgba(255, 142, 174, 0.5);
+  border-radius: 10px;
   font-size: 13px;
   color: #ff8eae;
-  min-height: 0;
+  text-align: center;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
 }
 
-.room-msg.info { color: #7fdaff; }
+.room-msg.info { color: #7fdaff; border-color: rgba(127, 218, 255, 0.45); }
 
 .name-group {
   display: flex;
