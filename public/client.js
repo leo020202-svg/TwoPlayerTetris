@@ -138,6 +138,10 @@ const roomMsgEl = document.getElementById('roomMsg');
 const joinInput = document.getElementById('joinInput');
 const joinForm = document.getElementById('joinForm');
 const copyBtn = document.getElementById('copyCode');
+if (isTouchDevice && navigator.share) {
+  for (const id of ['copyCode', 'botInvite']) { const b = document.getElementById(id); if (b) b.textContent = 'SHARE INVITE LINK'; }
+  copyBtn.setAttribute('aria-label', 'Share an invite link to your room');
+}
 const newRoomBtn = document.getElementById('newRoomBtn');
 const modeSharedBtn = document.getElementById('modeShared');
 const modeSplitBtn = document.getElementById('modeSplit');
@@ -764,18 +768,34 @@ copyBtn.addEventListener('click', async () => {
     try {
       health.inviteShare++;
       await navigator.share({ title: 'Two Player Tetris', text: `Play co-op with me, room ${myCode}:`, url: link });
+      showInviteLink('Shared', link);
       return;
     } catch (err) {
       if (err?.name === 'AbortError') return;
     }
   }
   if (await copyText(link)) {
-    setRoomMsg('Invite link copied: send it to your friend', 'info');
-    setTimeout(() => setRoomMsg(''), 2500);
+    showInviteLink('Copied', link);
   } else {
     setRoomMsg(`Copy failed. Send your friend: ${link}`, 'error');
   }
 });
+
+// After inviting, show the link itself above the button (and in the bot-game
+// bar), so it's clear a link was copied, not just the code.
+const inviteCapEl = document.getElementById('inviteCap');
+const botInviteTextEl = document.querySelector('.bot-invite-text');
+const inviteCapText = inviteCapEl?.textContent, botInviteText = botInviteTextEl?.textContent;
+let inviteShownTimer = 0;
+function showInviteLink(verb, link) {
+  const shown = `\u2713 ${verb}: ${link.replace(/^https?:\/\//, '')}`;
+  for (const el of [inviteCapEl, botInviteTextEl]) if (el) { el.textContent = shown; el.classList.add('copied'); }
+  clearTimeout(inviteShownTimer);
+  inviteShownTimer = setTimeout(() => {
+    if (inviteCapEl) { inviteCapEl.textContent = inviteCapText; inviteCapEl.classList.remove('copied'); }
+    if (botInviteTextEl) { botInviteTextEl.textContent = botInviteText; botInviteTextEl.classList.remove('copied'); }
+  }, 6000);
+}
 
 // Copy text to the clipboard. Inside a game portal's frame (itch.io) the
 // Clipboard API is blocked, so fall back to the old select-and-copy way.
