@@ -250,6 +250,9 @@ function updateColorUi() {
     const own = playerColor(slot), other = playerColor(1 - slot);
     dot.style.background = own;
     if (name) name.style.color = own;
+    // The player's box edge in the same colour, as soft as the default edges.
+    const panel = name?.closest('.player-panel');
+    if (panel) panel.style.borderColor = `color-mix(in srgb, ${own} 45%, transparent)`;
     for (const el of palette.querySelectorAll('.color-swatch')) {
       el.classList.toggle('selected', sameColor(el.dataset.color, own));
       el.setAttribute('aria-pressed', String(sameColor(el.dataset.color, own)));
