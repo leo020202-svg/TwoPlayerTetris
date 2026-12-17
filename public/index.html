@@ -88,6 +88,7 @@
           <div class="way-row">
             <button type="button" id="copyCode" class="btn primary" aria-label="Copy an invite link to your room">COPY INVITE LINK</button>
             <span class="room-code" id="roomCode" aria-label="Your room code" aria-live="polite">----</span>
+            <button type="button" id="inviteLink" class="invite-link" title="Copy again" hidden></button>
           </div>
         </div>
         <form class="way" id="joinForm" autocomplete="off">
@@ -116,6 +117,7 @@
         <span class="bot-invite"><span class="bot-invite-text">A friend can still join</span>
           <button type="button" id="botInvite" class="btn primary">COPY INVITE LINK</button>
           <span class="room-code" id="botCode" aria-label="Your room code">----</span>
+          <button type="button" id="botInviteLink" class="invite-link" title="Copy again" hidden></button>
         </span>
         <button type="button" id="botStopBtn" class="btn">STOP</button>
       </div>

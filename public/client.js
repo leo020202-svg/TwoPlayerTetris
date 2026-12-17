@@ -448,6 +448,7 @@ function onServerMessage(e) {
     mySlot = msg.slot;
     myCode = msg.code;
     roomCodeEl.textContent = myCode;
+    resetInviteLink();
     if (myCode === inviteCode) inviteJoinPending = false;
     document.getElementById('p1You').hidden = !!localGame || mySlot !== 0;
     document.getElementById('p2You').hidden = !!localGame || mySlot !== 1;
@@ -492,6 +493,7 @@ function applyState(msg) {
     if (!state.local && state.code && state.code !== myCode) {
       myCode = state.code;
       roomCodeEl.textContent = myCode;
+      resetInviteLink();
     }
     if (state.clearAnim && state.clearAnim !== lastClearAnim) {
       lastClearAnim = state.clearAnim;
@@ -768,33 +770,45 @@ copyBtn.addEventListener('click', async () => {
     try {
       health.inviteShare++;
       await navigator.share({ title: 'Two Player Tetris', text: `Play co-op with me, room ${myCode}:`, url: link });
-      showInviteLink('Shared', link);
+      showInviteLink(link);
       return;
     } catch (err) {
       if (err?.name === 'AbortError') return;
     }
   }
   if (await copyText(link)) {
-    showInviteLink('Copied', link);
+    showInviteLink(link);
   } else {
     setRoomMsg(`Copy failed. Send your friend: ${link}`, 'error');
   }
 });
 
-// After inviting, show the link itself above the button (and in the bot-game
-// bar), so it's clear a link was copied, not just the code.
-const inviteCapEl = document.getElementById('inviteCap');
-const botInviteTextEl = document.querySelector('.bot-invite-text');
-const inviteCapText = inviteCapEl?.textContent, botInviteText = botInviteTextEl?.textContent;
-let inviteShownTimer = 0;
-function showInviteLink(verb, link) {
-  const shown = `\u2713 ${verb}: ${link.replace(/^https?:\/\//, '')}`;
-  for (const el of [inviteCapEl, botInviteTextEl]) if (el) { el.textContent = shown; el.classList.add('copied'); }
-  clearTimeout(inviteShownTimer);
-  inviteShownTimer = setTimeout(() => {
-    if (inviteCapEl) { inviteCapEl.textContent = inviteCapText; inviteCapEl.classList.remove('copied'); }
-    if (botInviteTextEl) { botInviteTextEl.textContent = botInviteText; botInviteTextEl.classList.remove('copied'); }
-  }, 6000);
+// After inviting, the button and code make way for the link itself with a
+// tick, so it's clear what was copied. Click it to copy again. A new room
+// brings the button back.
+const inviteSets = [['copyCode', 'roomCode', 'inviteLink'], ['botInvite', 'botCode', 'botInviteLink']]
+  .map((ids) => ids.map((id) => document.getElementById(id)));
+let shownLinkCode = '';
+function showInviteLink(link) {
+  shownLinkCode = myCode;
+  const text = `\u2713 ${link.replace(/^https?:\/\//, '')}`;
+  for (const [btn, code, box] of inviteSets) {
+    if (!btn || !code || !box) continue;
+    btn.hidden = true; code.hidden = true; box.hidden = false; box.textContent = text;
+    box.setAttribute('aria-label', `Invite link copied: ${link}. Press to copy again.`);
+  }
+}
+function resetInviteLink() {
+  if (!shownLinkCode || shownLinkCode === myCode) return;
+  shownLinkCode = '';
+  for (const [btn, code, box] of inviteSets) if (btn && code && box) { btn.hidden = false; code.hidden = false; box.hidden = true; }
+}
+for (const [, , box] of inviteSets) {
+  box?.addEventListener('click', async (e) => {
+    const el = e.currentTarget;
+    el.blur();
+    if (await copyText(inviteLink(myCode))) { el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 400); }
+  });
 }
 
 // Copy text to the clipboard. Inside a game portal's frame (itch.io) the

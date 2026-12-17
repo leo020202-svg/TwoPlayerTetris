@@ -43,8 +43,23 @@ html, body {
 .way-row > * { height: var(--control-h, 36px); padding-top: 0; padding-bottom: 0; }
 .way-row .room-code { display: inline-flex; align-items: center; justify-content: center; }
 .cap { font-size: 12px; color: #7a88b5; text-align: center; }
-/* The invite link, shown for a few seconds after it's copied or shared. */
-.cap.copied, .bot-invite-text.copied { color: #4ccfff; font-weight: 700; user-select: all; white-space: nowrap; }
+/* After inviting: the link itself, with a tick, where the button and code were. */
+.room-code[hidden], .invite-link[hidden] { display: none !important; }
+.invite-link {
+  height: var(--control-h, 36px);
+  padding: 0 14px;
+  border: 1px solid #4ccfff;
+  border-radius: 6px;
+  background: rgba(76, 207, 255, 0.10);
+  color: #4ccfff;
+  font-family: ui-monospace, "SFMono-Regular", Consolas, monospace;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.invite-link:hover { background: rgba(76, 207, 255, 0.18); }
+.invite-link.flash { background: rgba(76, 207, 255, 0.35); }
 .touch .ways { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .local-note { margin: 0; flex: 1; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 22px; font-size: 14px; color: #cfd4e6; }
 .local-note .who { color: #7a88b5; }
