@@ -19,18 +19,28 @@ if (framed) document.documentElement.classList.add('framed');
 // Laptops and desktops: style.css sizes the board from --board-top (how far down
 // the page the board starts, under the buttons and scores) so the whole board
 // shows when the page opens.
+// Measured to the top of the game row, so a mode banner above the board
+// (Split, Relay...) is counted too. Written only when it changes, one frame
+// later, so a resize can't feed back into itself (ResizeObserver loop).
+let boardTopPx = -1;
+let boardTopFrame = 0;
 function measureBoardTop() {
-  const stats = document.querySelector('.topstats');
-  const play = document.querySelector('.play');
-  if (!stats || !play) return;
-  const gap = parseFloat(getComputedStyle(play).rowGap) || 0;
-  document.documentElement.style.setProperty('--board-top', `${Math.round(stats.getBoundingClientRect().bottom + scrollY + gap)}px`);
+  const area = document.querySelector('.gameArea');
+  if (!area) return;
+  const top = Math.round(area.getBoundingClientRect().top + scrollY);
+  if (top === boardTopPx) return;
+  boardTopPx = top;
+  document.documentElement.style.setProperty('--board-top', `${top}px`);
+}
+function queueBoardTop() {
+  if (boardTopFrame) return;
+  boardTopFrame = requestAnimationFrame(() => { boardTopFrame = 0; measureBoardTop(); });
 }
 measureBoardTop();
-addEventListener('resize', measureBoardTop);
+addEventListener('resize', queueBoardTop);
 if (window.ResizeObserver) {
-  const ro = new ResizeObserver(measureBoardTop);
-  for (const sel of ['.site-header', '.room-bar', '.mode-bar', '.topstats']) { const el = document.querySelector(sel); if (el) ro.observe(el); }
+  const ro = new ResizeObserver(queueBoardTop);
+  for (const sel of ['.site-header', '.room-bar', '.mode-bar', '.topstats', '#modeBanner']) { const el = document.querySelector(sel); if (el) ro.observe(el); }
 }
 const SPLIT_DIVIDER_COL = 5;
 
@@ -441,8 +451,7 @@ function onServerMessage(e) {
     if (wasOffline) {
       health.reconnects++;
       // During local co-op the connection is only in the background: say nothing.
-      if (!localGame) setRoomMsg(msg.resumed ? 'Reconnected' : 'Reconnected, but your old room had closed. This is a new room.', msg.resumed ? 'info' : 'error');
-      if (msg.resumed) setTimeout(() => setRoomMsg(''), 2500);
+      if (!localGame) setRoomMsg(msg.resumed ? 'Reconnected' : 'Reconnected, but your old room had closed. This is a new room.', msg.resumed ? 'info' : 'error', msg.resumed ? 2500 : undefined);
     }
     myId = msg.id;
     mySlot = msg.slot;
@@ -844,8 +853,7 @@ joinForm.addEventListener('submit', (e) => {
 
 newRoomBtn?.addEventListener('click', () => {
   send({ type: 'newRoom' });
-  setRoomMsg('New room created', 'info');
-  setTimeout(() => setRoomMsg(''), 1500);
+  setRoomMsg('New room created', 'info', 1500);
 });
 
 // Changing mode restarts the game for both players, so ask first if a game
@@ -1254,7 +1262,6 @@ function leaveLocal(message = '', reason = 'stop') {
   if (serverState) applyState(serverState);
   else { state = null; ctx1.fillStyle = '#05080f'; ctx1.fillRect(0, 0, canvas1.width, canvas1.height); }
   setRoomMsg(message, 'info');
-  if (message) setTimeout(() => setRoomMsg(''), 4000);
 }
 
 // Nobody can play a tab they can't see: the local game waits until it is back.
@@ -1535,9 +1542,13 @@ function updateModeBanner() {
     text = state.local ? 'P1: LEFT HALF · P2: RIGHT HALF' : mySlot === 0 ? 'YOU: LEFT HALF' : mySlot === 1 ? 'YOU: RIGHT HALF' : 'Split';
     kind = mySlot === 0 ? 'relay-p1' : 'relay-p2';
   }
-  modeBannerEl.textContent = text;
+  // Modes with a banner keep its space between rounds too (invisible), so the
+  // board keeps one size instead of shrinking when the round starts.
+  const keepSlot = !text && ['split', 'garbage', 'relay', 'architect', 'duo'].includes(state.mode);
+  modeBannerEl.textContent = text || (keepSlot ? '\u00a0' : '');
   modeBannerEl.className = 'mode-banner' + (kind ? ` ${kind}` : '');
-  modeBannerEl.hidden = !text;
+  modeBannerEl.style.visibility = keepSlot ? 'hidden' : '';
+  modeBannerEl.hidden = !text && !keepSlot;
 
   if (state.mode === 'garbage' && state.running) {
     if (!bannerTickHandle) {
@@ -1737,9 +1748,14 @@ function setStatus(text) {
   document.getElementById('statusLine').textContent = text;
 }
 
-function setRoomMsg(text, kind) {
+// The notice floats over the page, so it always clears itself: info after a
+// few seconds, errors a bit later (long enough to read or copy a link).
+let roomMsgTimer = 0;
+function setRoomMsg(text, kind, ms) {
+  clearTimeout(roomMsgTimer);
   roomMsgEl.textContent = text;
   roomMsgEl.className = 'room-msg' + (kind === 'info' ? ' info' : '');
+  if (text) roomMsgTimer = setTimeout(() => setRoomMsg(''), ms ?? (kind === 'info' ? 4000 : 10000));
 }
 
 // ---- result card: a picture of the finished round to post or send ----
