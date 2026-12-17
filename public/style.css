@@ -351,9 +351,11 @@ html, body {
   margin: 0 auto;
 }
 
+/* Same columns as the game below: team score over player 1, level and lines
+   over the board, best over player 2, so every gap lines up. */
 .topstats {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: 160px 1fr 1fr 160px;
   gap: 12px;
 }
 
@@ -769,6 +771,7 @@ kbd {
   .player-panel { max-width: 420px; margin: 0 auto; width: 100%; }
   .color-swatches { grid-template-columns: repeat(8, 1fr); }
   .play { width: 100%; }
+  .topstats { grid-template-columns: repeat(4, 1fr); }
   .next-queue { flex-direction: row; }
   .bottom { grid-template-columns: 1fr; }
   .mode-toggle { flex-wrap: wrap; }
