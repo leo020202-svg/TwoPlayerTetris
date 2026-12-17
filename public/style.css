@@ -28,7 +28,7 @@ html, body {
   gap: 10px;
   padding: 10px 14px;
   background: #0e1628;
-  border: 1px solid #1b2747;
+  border: 1px solid #2a3a66;
   border-radius: 10px;
 }
 
@@ -36,7 +36,7 @@ html, body {
 .ways { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); flex: 1; }
 .ways[hidden] { display: none; }
 .way { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 2px 16px; }
-.way + .way { border-left: 1px solid #1b2747; }
+.way + .way { border-left: 1px solid #2a3a66; }
 .way[hidden] { display: none; }
 .way-row { display: flex; align-items: center; justify-content: center; gap: 10px; }
 /* Every control in the room bar the same height (44px on touch screens). */
@@ -90,7 +90,7 @@ html, body {
   text-align: center;
   padding: 8px 10px;
   background: #05080f;
-  border: 1px solid #1b2747;
+  border: 1px solid #2a3a66;
   border-radius: 6px;
   color: #fff;
   font-family: ui-monospace, "SFMono-Regular", Consolas, monospace;
@@ -112,7 +112,7 @@ html, body {
   letter-spacing: 0.1em;
   font-weight: 800;
   cursor: pointer;
-  border: 1px solid #26335a;
+  border: 1px solid #3a4c80;
   background: #141d36;
   color: #cfe5ff;
 }
@@ -164,7 +164,7 @@ html, body {
   width: 140px;
   padding: 7px 10px;
   background: #05080f;
-  border: 1px solid #1b2747;
+  border: 1px solid #2a3a66;
   border-radius: 6px;
   color: #fff;
   font-family: inherit;
@@ -196,13 +196,16 @@ html, body {
   width: 100%;
   aspect-ratio: 1;
   border-radius: 6px;
-  border: 1px solid #1b2747;
+  border: 1px solid #2a3a66;
   padding: 0;
   cursor: pointer;
   transition: transform 0.1s ease;
 }
 
 .color-swatch:hover { border-color: #7a88b5; }
+/* Only each player's own colour at full strength; the rest light up on hover. */
+.color-swatch:not(.selected):not(:disabled) { opacity: 0.4; }
+.color-swatch:not(:disabled):hover { opacity: 1; }
 .color-swatch.selected { border-color: #fff; box-shadow: 0 0 0 1px #fff; }
 .color-swatch:disabled { opacity: 0.25; cursor: default; }
 
@@ -210,7 +213,7 @@ html, body {
   margin: 0 auto;
   width: 100%;
   background: #0e1628;
-  border: 1px solid #1b2747;
+  border: 1px solid #2a3a66;
   border-radius: 10px;
   padding: 14px 16px;
 }
@@ -245,7 +248,7 @@ html, body {
 .leaderboard th, .leaderboard td {
   padding: 8px 10px;
   text-align: left;
-  border-bottom: 1px solid #1b2747;
+  border-bottom: 1px solid #2a3a66;
 }
 
 .leaderboard th {
@@ -270,7 +273,7 @@ html, body {
   gap: 12px;
   padding: 8px 14px;
   background: #0e1628;
-  border: 1px solid #1b2747;
+  border: 1px solid #2a3a66;
   border-radius: 10px;
   width: 100%;
 }
@@ -291,13 +294,14 @@ html, body {
   flex: 1;
   background: #05080f;
   border-radius: 6px;
-  border: 1px solid #1b2747;
+  border: 1px solid #2a3a66;
   padding: 3px;
   flex-wrap: wrap;
 }
 
 .mode-btn {
   flex: 1;
+  min-height: 30px;
   min-width: 110px;
   padding: 6px 10px;
   background: transparent;
@@ -310,13 +314,14 @@ html, body {
 }
 
 .mode-btn:hover { background: #141d36; color: #cfe5ff; }
-.mode-btn.active { background: #4ccfff; color: #04101c; }
+/* The chosen mode: shown, not shouted. Cyan is kept for things to press. */
+.mode-btn.active { background: #243258; color: #fff; }
 
 .mode-banner {
   margin: 0 auto;
   padding: 8px 14px;
   background: #0e1628;
-  border: 1px solid #1b2747;
+  border: 1px solid #2a3a66;
   border-radius: 10px;
   font-weight: 800;
   letter-spacing: 0.12em;
@@ -378,7 +383,7 @@ html, body {
 
 .stat-box {
   background: #0e1628;
-  border: 1px solid #1b2747;
+  border: 1px solid #2a3a66;
   border-radius: 10px;
   padding: 8px 14px;
   text-align: center;
@@ -399,9 +404,6 @@ html, body {
   line-height: 1;
 }
 
-.stat-box.highlight {
-  border-color: #ffd93d;
-}
 
 .stat-box.highlight .value { color: #ffd93d; }
 
@@ -417,10 +419,14 @@ html, body {
 .board-wrap { position: relative; }
 .board-cta { position: absolute; left: 50%; top: calc(50% + 44px); transform: translateX(-50%); white-space: nowrap; }
 .board-cta[hidden] { display: none; }
+/* Second to INVITE A FRIEND: cyan edge and text, dark inside. */
+.board-cta { height: var(--control-h, 36px); padding-top: 0; padding-bottom: 0; }
+.btn.primary.board-cta { background: rgba(76, 207, 255, 0.24); color: #4ccfff; border-color: #4ccfff; }
+.btn.primary.board-cta:hover { background: #4ccfff; color: #04101c; }
 
 #board, #board2 {
   background: #05080f;
-  border: 1px solid #1b2747;
+  border: 1px solid #2a3a66;
   border-radius: 10px;
   image-rendering: pixelated;
   margin: 0 auto;
@@ -430,7 +436,7 @@ html, body {
 
 .player-panel {
   background: #0e1628;
-  border: 1px solid #1b2747;
+  border: 1px solid #2a3a66;
   border-radius: 10px;
   padding: 12px;
   display: flex;
@@ -495,7 +501,7 @@ html, body {
   width: 134px; /* the full inside width of the player box */
   height: 80px;
   background: #05080f;
-  border: 1px solid #1b2747;
+  border: 1px solid #2a3a66;
   border-radius: 6px;
   image-rendering: pixelated;
 }
@@ -519,7 +525,7 @@ html, body {
   margin-top: 8px;
   padding: 22px 24px;
   background: #0e1628;
-  border: 1px solid #1b2747;
+  border: 1px solid #2a3a66;
   border-radius: 10px;
   line-height: 1.6;
   color: #c3cbe6;
@@ -592,14 +598,14 @@ html, body {
 
 .panel {
   background: #0e1628;
-  border: 1px solid #1b2747;
+  border: 1px solid #2a3a66;
   border-radius: 10px;
   padding: 14px 16px;
 }
 
 .panel h2 {
   margin: 0 0 8px;
-  color: #4ccfff;
+  color: #fff;
   font-size: 14px;
   letter-spacing: 0.04em;
 }
@@ -630,7 +636,7 @@ kbd {
   font-weight: 700;
   color: #cfe5ff;
   background: #141d36;
-  border: 1px solid #26335a;
+  border: 1px solid #3a4c80;
   border-bottom-width: 2px;
   border-radius: 5px;
   text-align: center;
@@ -664,7 +670,8 @@ kbd {
 .site-header .tagline strong { color: #4ccfff; }
 /* Home page: a slim bar, small title on the left and links on the right. */
 .site-header .site-nav { margin-left: auto; display: flex; gap: 18px; }
-.site-header .site-nav a { font-size: 13px; color: #9aa6cc; text-decoration: none; }
+/* Bigger click area than the text, without making the bar taller. */
+.site-header .site-nav a { font-size: 13px; color: #9aa6cc; text-decoration: none; padding: 8px 0; margin: -8px 0; }
 .site-header .site-nav a:hover { color: #fff; }
 .site-header:has(.site-nav) { align-items: center; }
 .site-header:has(.site-nav) h1 { font-size: 17px; }
@@ -694,7 +701,7 @@ kbd {
   letter-spacing: 0.06em;
   color: #cfe5ff;
   background: #141d36;
-  border: 1px solid #26335a;
+  border: 1px solid #3a4c80;
   border-bottom-width: 3px;
   border-radius: 10px;
   touch-action: none;
@@ -759,7 +766,7 @@ kbd {
   width: 100%;
   padding: 10px 12px;
   background: #05080f;
-  border: 1px solid #1b2747;
+  border: 1px solid #2a3a66;
   border-radius: 6px;
   color: #fff;
   font: inherit;
@@ -835,6 +842,7 @@ kbd {
 
 @media (pointer: coarse) {
   :root { --control-h: 44px; }
+  .site-header .site-nav a { padding: 14px 0; margin: -14px 0; }
   .btn, .mode-btn { min-height: 44px; }
   .way input, .name-group input { min-height: 44px; }
   .link-btn { min-height: 44px; padding: 4px 8px; }
