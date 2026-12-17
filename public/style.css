@@ -1,5 +1,8 @@
 * { box-sizing: border-box; }
 
+/* Dark scrollbars and form controls, to match the page. */
+:root { color-scheme: dark; }
+
 html, body {
   margin: 0;
   padding: 0;
@@ -808,3 +811,12 @@ kbd {
   #board { width: auto !important; height: clamp(300px, calc(100svh - 300px), 600px) !important; }
 }
 .room-msg:empty { display: none; }
+
+/* Inside another page (the itch.io embed, about 1100 x 760): that page already
+   shows the title, so drop the header and size the board to what is left, so
+   the buttons, the scores and the whole board fit without scrolling. */
+html.framed .site-header { display: none; }
+html.framed .page { padding-top: 10px; gap: 10px; }
+@media (pointer: fine) {
+  html.framed #board { height: clamp(320px, calc(100vh - 270px), 600px) !important; }
+}

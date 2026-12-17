@@ -10,6 +10,11 @@ import {
 import { drawResultCard, resultText } from './card.js';
 
 const BLOCK = 30;
+
+// Shown inside another page (the itch.io embed): use the compact layout in
+// style.css so the buttons, the scores and the whole board fit in the frame.
+const framed = (() => { try { return window.self !== window.top; } catch { return true; } })();
+if (framed) document.documentElement.classList.add('framed');
 const SPLIT_DIVIDER_COL = 5;
 
 const canvas1 = document.getElementById('board');
@@ -518,7 +523,10 @@ function applyState(msg) {
     if (state.running && !lastWasRunning && document.activeElement === nameInput) nameInput.blur();
     // The same on a laptop screen too short to show the whole board under the
     // room and mode bars.
-    if (state.running && !lastWasRunning && (isTouchDevice || canvas1.getBoundingClientRect().bottom > innerHeight)) {
+    // Also when the board's top is above the screen, e.g. after scrolling down
+    // to the scores and restarting.
+    const boardBox = canvas1.getBoundingClientRect();
+    if (state.running && !lastWasRunning && (isTouchDevice || boardBox.bottom > innerHeight || boardBox.top < 0)) {
       document.querySelector('.topstats')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
     if ((state.running && !lastWasRunning) || state.mode !== roundMode) { roundStartAt = Date.now(); roundMode = state.mode; }
@@ -1084,6 +1092,9 @@ function localKeyDown(e) {
       // Enter is also player 2's drop key: a press left over from playing must not restart.
       if (!e.repeat && canRestartNow()) startLocalRound();
     }
+    // The other game keys do nothing now, but must not scroll the page
+    // (Space, the arrows) while someone is still pressing them.
+    else if (LOCAL_KEYS[e.code] && !e.code.startsWith('Shift')) e.preventDefault();
     return;
   }
   const m = LOCAL_KEYS[e.code];
