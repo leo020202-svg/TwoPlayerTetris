@@ -142,6 +142,7 @@ export function createStats({ file, ownHosts, saveMs = 30_000, keepDays = 400, l
   state.best ??= {};    // mode -> { score, lines, level, date }
   state.players ??= {}; // hash of the browser's random player ID -> { first, last } day
   state.endScores ??= {}; // mode -> team scores of recent rounds that ended in game over (for "Top X% of teams")
+  state.feedback ??= [];  // messages from the feedback form, newest last (shown on the report)
   let visitorHashes = new Set(state.current?.date === today() ? state.current.hashes || [] : []);
   rollover();
   setInterval(save, saveMs).unref();
@@ -414,12 +415,21 @@ export function createStats({ file, ownHosts, saveMs = 30_000, keepDays = 400, l
 
     flush: save,
 
+    // A message from the feedback form, kept so it's never lost (the server
+    // log doesn't last). Saved right away rather than on the next timer.
+    addFeedback({ name, email, message, ua }) {
+      state.feedback.push({ at: new Date().toISOString(), name, email, message, ua });
+      if (state.feedback.length > 500) state.feedback.splice(0, state.feedback.length - 500);
+      dirty = true;
+      save();
+    },
+
     report(format) {
       rollover();
       if (format === 'json') {
         const body = JSON.stringify({
           since: state.since, generatedAt: new Date().toISOString(),
-          best: state.best, uniquePlayers: playerSummary(state), days: state.days,
+          best: state.best, uniquePlayers: playerSummary(state), days: state.days, feedback: state.feedback,
         }, null, 2);
         return { type: 'application/json; charset=utf-8', body };
       }
@@ -433,6 +443,13 @@ export function createStats({ file, ownHosts, saveMs = 30_000, keepDays = 400, l
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const num = (n) => (n || 0).toLocaleString('en-US');
 const dayLabel = (key) => new Date(`${key}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+
+function feedbackSection(list) {
+  if (!list?.length) return '<h2>Feedback</h2><p class="muted">No messages yet.</p>';
+  const rows = list.slice().reverse().map((f) => `<tr><td style="white-space:nowrap">${esc(f.at.slice(0, 16).replace('T', ' '))}</td><td>${esc(f.name || '')}${f.email ? `<br><span class="muted">${esc(f.email)}</span>` : ''}</td><td style="white-space:pre-wrap">${esc(f.message)}</td></tr>`).join('');
+  return `<h2>Feedback (${num(list.length)})</h2>
+<div class="scroll"><table><tr><th>Sent (UTC)</th><th>From</th><th>Message</th></tr>${rows}</table></div>`;
+}
 
 function sumDays(days, keys) {
   const total = emptyDay();
@@ -634,6 +651,7 @@ function renderHtml(state) {
 <tr><th></th><th>Visitors</th><th>Page views</th><th>Game opened</th><th>Friend joined</th><th>Rounds</th></tr>
 ${summaryRows}
 </table></div>
+${feedbackSection(state.feedback)}
 <h2>Last 30 days</h2>
 <div class="scroll"><table>
 <tr><th>Day (UTC)</th><th>Visitors</th><th>Page views</th><th>Game opened</th><th>Friend joined</th><th>Rounds</th><th>Mobile</th><th>Top source</th></tr>

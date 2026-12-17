@@ -204,8 +204,8 @@ function sendStats(req, res, query) {
 
 // ---- Feedback form -> email ------------------------------------------------
 // The recipient lives only in the FEEDBACK_TO secret so it never appears in the
-// page or this (public) repo. Without SMTP settings, feedback is written to the
-// server log instead of being emailed.
+// page or this (public) repo. Every message is also kept in the stats file and
+// listed on the /stats page; without SMTP settings that is the only copy.
 const FEEDBACK_TO = process.env.FEEDBACK_TO || '';
 const SMTP_PORT = Number(process.env.SMTP_PORT || 465);
 const mailer = FEEDBACK_TO && process.env.SMTP_USER && process.env.SMTP_PASS
@@ -309,6 +309,7 @@ async function handleFeedback(req, res, ip) {
   if (feedbackRateLimited(ip)) return reply(429, 'Too many messages — please try again later.');
 
   const ua = oneLine(req.headers['user-agent'], 200);
+  stats.addFeedback({ name, email, message, ua });
   if (!mailer) {
     logLine(`feedback (email not configured) name="${name}" email="${email}" message=${JSON.stringify(message)}`);
     return reply(200);

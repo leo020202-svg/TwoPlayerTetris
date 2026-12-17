@@ -15,6 +15,23 @@ const BLOCK = 30;
 // style.css so the buttons, the scores and the whole board fit in the frame.
 const framed = (() => { try { return window.self !== window.top; } catch { return true; } })();
 if (framed) document.documentElement.classList.add('framed');
+
+// Laptops and desktops: style.css sizes the board from --board-top (how far down
+// the page the board starts, under the buttons and scores) so the whole board
+// shows when the page opens.
+function measureBoardTop() {
+  const stats = document.querySelector('.topstats');
+  const play = document.querySelector('.play');
+  if (!stats || !play) return;
+  const gap = parseFloat(getComputedStyle(play).rowGap) || 0;
+  document.documentElement.style.setProperty('--board-top', `${Math.round(stats.getBoundingClientRect().bottom + scrollY + gap)}px`);
+}
+measureBoardTop();
+addEventListener('resize', measureBoardTop);
+if (window.ResizeObserver) {
+  const ro = new ResizeObserver(measureBoardTop);
+  for (const sel of ['.site-header', '.room-bar', '.mode-bar', '.topstats']) { const el = document.querySelector(sel); if (el) ro.observe(el); }
+}
 const SPLIT_DIVIDER_COL = 5;
 
 const canvas1 = document.getElementById('board');
@@ -217,22 +234,12 @@ function buildColorSwatches() {
       btn.dataset.color = c;
       btn.title = COLOR_NAMES[c] || c;
       btn.setAttribute('aria-label', `${COLOR_NAMES[c] || c} pieces`);
-      btn.addEventListener('click', () => { pickColor(slot, c); togglePalette(slot, false); });
+      // blur: so Space / Enter go to the game afterwards, not the swatch
+      btn.addEventListener('click', () => { pickColor(slot, c); btn.blur(); });
       palette.appendChild(btn);
     }
-    dot.addEventListener('click', () => togglePalette(slot, palette.hidden));
   });
   updateColorUi();
-}
-
-function togglePalette(slot, open) {
-  colorUi.forEach(({ dot, palette }, i) => {
-    if (!dot || !palette) return;
-    const show = i === slot && open;
-    palette.hidden = !show;
-    dot.setAttribute('aria-expanded', String(show));
-  });
-  colorUi[slot]?.dot?.blur(); // so Space / Enter go to the game, not the dot
 }
 
 // Dots, names and the ticked swatch follow the colours in use. A colour the

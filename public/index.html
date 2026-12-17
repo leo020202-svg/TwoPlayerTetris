@@ -75,7 +75,10 @@
   <div class="page">
     <header class="site-header">
       <h1>Two Player Tetris</h1>
-      <p class="tagline"><strong>One board. Two players. Cooperate.</strong> Free multiplayer co-op with a friend in your browser. Send them your invite link, no sign-up.</p>
+      <nav class="site-nav" aria-label="Site">
+        <a href="/how-to-play">How to play</a>
+        <a href="/feedback">Feedback</a>
+      </nav>
     </header>
 
     <div class="room-bar">
@@ -137,6 +140,7 @@
       </div>
     </div>
 
+    <div class="play">
     <div class="topstats">
       <div class="stat-box">
         <div class="stat-label">TEAM SCORE</div>
@@ -161,23 +165,26 @@
     <div class="gameArea">
       <aside class="player-panel p1" id="p1Panel" aria-label="Player 1">
         <div class="player-header">
-          <button type="button" class="color-dot" id="p1Color" aria-label="Change Player 1's colour" aria-expanded="false" title="Change colour"></button>
+          <span class="color-dot" id="p1Color" aria-hidden="true"></span>
           <div class="player-name">Player 1</div>
           <span class="score" id="p1Score">0</span>
           <span class="you-badge" id="p1You" hidden>YOU</span>
         </div>
-        <div class="color-swatches" id="p1Palette" role="group" aria-label="Player 1 colour" hidden></div>
         <div class="section">
           <div class="section-label">HOLD</div>
-          <canvas class="mini" id="p1Hold" width="112" height="80" role="img" aria-label="Player 1 held piece"></canvas>
+          <canvas class="mini" id="p1Hold" width="132" height="78" role="img" aria-label="Player 1 held piece"></canvas>
         </div>
         <div class="section">
           <div class="section-label">NEXT</div>
           <div class="next-queue">
-            <canvas class="mini" id="p1Next0" width="112" height="80" role="img" aria-label="Player 1 next piece"></canvas>
-            <canvas class="mini" id="p1Next1" width="112" height="80" role="img" aria-label="Player 1 second next piece"></canvas>
-            <canvas class="mini" id="p1Next2" width="112" height="80" role="img" aria-label="Player 1 third next piece"></canvas>
+            <canvas class="mini" id="p1Next0" width="132" height="78" role="img" aria-label="Player 1 next piece"></canvas>
+            <canvas class="mini" id="p1Next1" width="132" height="78" role="img" aria-label="Player 1 second next piece"></canvas>
+            <canvas class="mini" id="p1Next2" width="132" height="78" role="img" aria-label="Player 1 third next piece"></canvas>
           </div>
+        </div>
+        <div class="section colour-section">
+          <div class="section-label" id="p1ColourLabel">COLOUR</div>
+          <div class="color-swatches" id="p1Palette" role="group" aria-labelledby="p1ColourLabel"></div>
         </div>
       </aside>
 
@@ -200,25 +207,29 @@
 
       <aside class="player-panel p2" id="p2Panel" aria-label="Player 2">
         <div class="player-header">
-          <button type="button" class="color-dot" id="p2Color" aria-label="Change Player 2's colour" aria-expanded="false" title="Change colour"></button>
+          <span class="color-dot" id="p2Color" aria-hidden="true"></span>
           <div class="player-name">Player 2</div>
           <span class="score" id="p2Score">0</span>
           <span class="you-badge" id="p2You" hidden>YOU</span>
         </div>
-        <div class="color-swatches" id="p2Palette" role="group" aria-label="Player 2 colour" hidden></div>
         <div class="section">
           <div class="section-label">HOLD</div>
-          <canvas class="mini" id="p2Hold" width="112" height="80" role="img" aria-label="Player 2 held piece"></canvas>
+          <canvas class="mini" id="p2Hold" width="132" height="78" role="img" aria-label="Player 2 held piece"></canvas>
         </div>
         <div class="section">
           <div class="section-label">NEXT</div>
           <div class="next-queue">
-            <canvas class="mini" id="p2Next0" width="112" height="80" role="img" aria-label="Player 2 next piece"></canvas>
-            <canvas class="mini" id="p2Next1" width="112" height="80" role="img" aria-label="Player 2 second next piece"></canvas>
-            <canvas class="mini" id="p2Next2" width="112" height="80" role="img" aria-label="Player 2 third next piece"></canvas>
+            <canvas class="mini" id="p2Next0" width="132" height="78" role="img" aria-label="Player 2 next piece"></canvas>
+            <canvas class="mini" id="p2Next1" width="132" height="78" role="img" aria-label="Player 2 second next piece"></canvas>
+            <canvas class="mini" id="p2Next2" width="132" height="78" role="img" aria-label="Player 2 third next piece"></canvas>
           </div>
         </div>
+        <div class="section colour-section">
+          <div class="section-label" id="p2ColourLabel">COLOUR</div>
+          <div class="color-swatches" id="p2Palette" role="group" aria-labelledby="p2ColourLabel"></div>
+        </div>
       </aside>
+    </div>
     </div>
 
     <div class="bottom">
