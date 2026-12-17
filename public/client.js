@@ -783,31 +783,36 @@ copyBtn.addEventListener('click', async () => {
   }
 });
 
-// After inviting, the button and code make way for the link itself with a
-// tick, so it's clear what was copied. Click it to copy again. A new room
-// brings the button back.
-const inviteSets = [['copyCode', 'roomCode', 'inviteLink'], ['botInvite', 'botCode', 'botInviteLink']]
+// After inviting, the button turns into a field showing the link that was
+// copied (with a tick), next to the code. Click the field to copy again.
+// A new room brings the button back.
+const inviteSets = [['copyCode', 'inviteLink'], ['botInvite', 'botInviteLink']]
   .map((ids) => ids.map((id) => document.getElementById(id)));
 let shownLinkCode = '';
 function showInviteLink(link) {
   shownLinkCode = myCode;
-  const text = `\u2713 ${link.replace(/^https?:\/\//, '')}`;
-  for (const [btn, code, box] of inviteSets) {
-    if (!btn || !code || !box) continue;
-    btn.hidden = true; code.hidden = true; box.hidden = false; box.textContent = text;
-    box.setAttribute('aria-label', `Invite link copied: ${link}. Press to copy again.`);
+  for (const [btn, box] of inviteSets) {
+    if (!btn || !box) continue;
+    btn.hidden = true; box.hidden = false;
+    const input = box.querySelector('input');
+    input.value = link.replace(/^https?:\/\//, '');
+    // As wide as the link (the field shrinks, cutting the end, only if it must).
+    const g = (showInviteLink.ctx ??= document.createElement('canvas').getContext('2d'));
+    g.font = getComputedStyle(input).font;
+    input.style.width = `${Math.ceil(g.measureText(input.value).width) + 2}px`;
   }
 }
 function resetInviteLink() {
   if (!shownLinkCode || shownLinkCode === myCode) return;
   shownLinkCode = '';
-  for (const [btn, code, box] of inviteSets) if (btn && code && box) { btn.hidden = false; code.hidden = false; box.hidden = true; }
+  for (const [btn, box] of inviteSets) if (btn && box) { btn.hidden = false; box.hidden = true; }
 }
-for (const [, , box] of inviteSets) {
-  box?.addEventListener('click', async (e) => {
-    const el = e.currentTarget;
-    el.blur();
-    if (await copyText(inviteLink(myCode))) { el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 400); }
+for (const [, box] of inviteSets) {
+  box?.addEventListener('click', async () => {
+    const input = box.querySelector('input');
+    input.select();
+    if (await copyText(inviteLink(myCode))) { box.classList.add('flash'); setTimeout(() => box.classList.remove('flash'), 400); }
+    input.blur(); // so the game keys work again
   });
 }
 
@@ -1423,7 +1428,7 @@ function render() {
   for (let slot = 0; slot < 2; slot++) {
     const pl = state.players[state.mode === 'duo' ? 0 : slot];
     const prefix = `p${slot + 1}`;
-    drawPreview(`${prefix}Hold`, pl?.hold, playerColor(slot));
+    drawPreview(`${prefix}Hold`, pl?.hold, playerColor(slot), holdHint(slot));
     for (let i = 0; i < 3; i++) {
       drawPreview(`${prefix}Next${i}`, pl?.next?.[i], playerColor(slot));
     }
@@ -1582,13 +1587,35 @@ function drawGridCell(g, x, y, block) {
   g.strokeRect(x * block, y * block, block, block);
 }
 
-function drawPreview(canvasId, type, accent) {
+// A faint "which key holds" line in an empty HOLD box, for the players at
+// this screen only (not a friend online, not the bot). Gone after the first hold.
+function holdHint(slot) {
+  if (!state) return '';
+  const local = !!localGame && !bot; // two people on this keyboard
+  if (state.mode === 'duo' && slot !== 1) return ''; // in Duo the second player holds
+  if (local) return slot === 0 && state.mode !== 'duo' ? 'Press C to hold' : 'Right Shift to hold';
+  const mine = bot ? 0 : mySlot;
+  if (slot !== mine && !(state.mode === 'duo' && !bot && mySlot === 1)) return '';
+  if (state.mode === 'duo' && bot) return '';
+  return isTouchDevice ? 'Tap HOLD' : 'Press C to hold';
+}
+
+function drawPreview(canvasId, type, accent, hint) {
   const c = document.getElementById(canvasId);
   if (!c) return;
   const g = c.getContext('2d');
   g.fillStyle = '#05080f';
   g.fillRect(0, 0, c.width, c.height);
-  if (!type) return;
+  if (!type) {
+    if (hint) {
+      g.fillStyle = 'rgba(122, 136, 181, 0.55)';
+      g.font = '600 11px system-ui, "Segoe UI", sans-serif';
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillText(hint, c.width / 2, c.height / 2);
+    }
+    return;
+  }
   const shape = SHAPES_PREVIEW[type];
   const h = shape.length, w = shape[0].length;
   const cell = Math.floor(Math.min((c.width - 12) / w, (c.height - 12) / h));
