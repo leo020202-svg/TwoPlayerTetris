@@ -39,6 +39,9 @@ html, body {
 .way + .way { border-left: 1px solid #1b2747; }
 .way[hidden] { display: none; }
 .way-row { display: flex; align-items: center; justify-content: center; gap: 10px; }
+/* Every control in the room bar the same height (44px on touch screens). */
+.way-row > * { height: var(--control-h, 36px); padding-top: 0; padding-bottom: 0; }
+.way-row .room-code { display: inline-flex; align-items: center; justify-content: center; }
 .cap { font-size: 12px; color: #7a88b5; text-align: center; }
 .touch .ways { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .local-note { margin: 0; flex: 1; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 22px; font-size: 14px; color: #cfd4e6; }
@@ -193,14 +196,14 @@ html, body {
   width: 100%;
   aspect-ratio: 1;
   border-radius: 6px;
-  border: 2px solid #1b2747;
+  border: 1px solid #1b2747;
   padding: 0;
   cursor: pointer;
   transition: transform 0.1s ease;
 }
 
 .color-swatch:hover { border-color: #7a88b5; }
-.color-swatch.selected { border-color: #fff; }
+.color-swatch.selected { border-color: #fff; box-shadow: 0 0 0 1px #fff; }
 .color-swatch:disabled { opacity: 0.25; cursor: default; }
 
 .leaderboard-panel {
@@ -280,9 +283,11 @@ html, body {
   flex-shrink: 0;
 }
 
+/* gap = 2 x (padding + border), so the gaps fall on exact sixths of the bar:
+   under the room bar's dividers and on the page's centre line. */
 .mode-toggle {
   display: flex;
-  gap: 4px;
+  gap: 8px;
   flex: 1;
   background: #05080f;
   border-radius: 6px;
@@ -459,6 +464,7 @@ html, body {
 .player-panel.p2 .player-name { color: #ff4d6d; }
 
 .player-header .score {
+  order: 2; /* always at the right edge, for both players */
   margin-left: auto;
   font-size: 16px;
   font-weight: 700;
@@ -466,7 +472,7 @@ html, body {
 }
 
 .you-badge {
-  order: 1; /* after the score, at the right edge */
+  order: 1; /* right after the name */
   font-size: 9px;
   font-weight: 800;
   letter-spacing: 0.08em;
@@ -660,7 +666,7 @@ kbd {
 .site-header .site-nav { margin-left: auto; display: flex; gap: 18px; }
 .site-header .site-nav a { font-size: 13px; color: #9aa6cc; text-decoration: none; }
 .site-header .site-nav a:hover { color: #fff; }
-.site-header:has(.site-nav) { align-items: center; padding: 0 2px; }
+.site-header:has(.site-nav) { align-items: center; }
 .site-header:has(.site-nav) h1 { font-size: 17px; }
 
 .leaderboard-panel { overflow-x: auto; }
@@ -828,6 +834,7 @@ kbd {
 }
 
 @media (pointer: coarse) {
+  :root { --control-h: 44px; }
   .btn, .mode-btn { min-height: 44px; }
   .way input, .name-group input { min-height: 44px; }
   .link-btn { min-height: 44px; padding: 4px 8px; }
