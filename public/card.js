@@ -1,26 +1,27 @@
-// The picture and the text a team can post after a round.
+// The picture a team can post or send after a round. The message that goes
+// with it is only the link: everything else is in the picture.
 //
-// Laid out like the game screen: team score on top, the board in the middle
-// and one player on each side of it, Player 1 on the left like in the game.
-// Plain facts, no slogans. Colour is used only for the two players;
-// everything else is white or grey. Judged twice by a panel of 11 reviewers
-// (launch/Share card judges 2026-12-16.md).
+// One size everywhere, 1080x1350 (4:5): it shows whole in chats and feeds.
+// Top: the brag, "WE SCORED 1,200!". Middle: the board, one player on each
+// side of it, Player 1 on the left like in the game. Bottom: the challenge
+// and where to play. Colour is used only for the two players; everything else
+// is white or grey.
 //
 // Pure functions: everything they need comes in as `d`:
 //   { board, cellColor(v), mode, modeLabel, score, lines, timeMs, quads,
 //     rank: share of teams in this mode that scored less (0..1) or null,
 //     players: [ { name, color, score }, { name, color, score } ] }
 
-const W = 1080, H = 1350, TALL_H = 1920, PAD = 64;
+const W = 1080, H = 1350, PAD = 64;
 const COLS = 10, ROWS = 20;
 const BG = '#0b1020', WELL = '#060a16', GRID = '#1a2444', FRAME = '#2b3a68', LABEL = '#9aa5c8', WHITE = '#ffffff';
 const SITE = 'twoplayertetris.com';
 const FACTS = 'Co-op for two · free in the browser · no sign-up';
-const CAP = 0.726; // height of a digit as a share of the font size
+const CAP = 0.726; // height of a digit or a capital as a share of the font size
+const CHALLENGE = 'Can you beat us?';
 
 const font = (weight, px) => `${weight} ${px}px ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
 const num = (v) => Number(v || 0).toLocaleString('en-US');
-const plural = (n, word) => `${num(n)} ${word}${n === 1 ? '' : 's'}`;
 
 function fmtTime(ms) {
   const s = Math.max(0, Math.round(ms / 1000));
@@ -114,14 +115,14 @@ function drawCard(g, d) {
   const t = team(d);
   const cx = W / 2, maxW = W - 2 * PAD;
 
-  // top: only the team score, big
+  // top: the brag, "WE SCORED" over the team score
   g.textAlign = 'center'; g.fillStyle = WHITE;
-  const scoreText = num(d.score);
-  const s = fitText(g, scoreText, 900, 156, 860, 80);
-  const scoreBase = 72 + Math.round(s * CAP);
+  const headBase = 60 + Math.round(52 * CAP);
+  spacedCentered(g, 'WE SCORED', cx, headBase, 900, 52, 6, maxW);
+  const scoreText = `${num(d.score)}!`;
+  const s = fitText(g, scoreText, 900, 168, 900, 80);
+  const scoreBase = headBase + 30 + Math.round(s * CAP);
   g.fillText(scoreText, cx, scoreBase);
-  g.fillStyle = LABEL;
-  spacedCentered(g, 'TEAM SCORE', cx, scoreBase + 46, 800, 26, 3, maxW);
 
   // the brag, only when it is one: small outlined tags under the score.
   // Gold for a new record (the same gold as the best-score box in the game).
@@ -129,13 +130,13 @@ function drawCard(g, d) {
   const tags = [];
   if (d.newBest) tags.push({ text: 'NEW BEST', color: '#ffd93d' });
   if (rank) tags.push({ text: rank.replace(/ teams$/, '').toUpperCase(), color: WHITE }); // "TOP 38% OF SHARED"
-  let below = scoreBase + 46;
+  let below = scoreBase;
   if (tags.length) {
     g.font = font(800, 24);
     const widthOf = (t) => [...t].reduce((a, ch) => a + g.measureText(ch).width + 2, -2) + 36;
     const gapX = 14, total = tags.reduce((a, t) => a + widthOf(t.text), 0) + gapX * (tags.length - 1);
     let x = cx - total / 2;
-    const ty = below + 22;
+    const ty = below + 28;
     for (const t of tags) {
       const tw = widthOf(t.text);
       g.strokeStyle = t.color === WHITE ? LABEL : t.color; g.lineWidth = 2;
@@ -147,16 +148,18 @@ function drawCard(g, d) {
     below = ty + 42;
   }
 
-  // bottom: where to play
-  const smallBase = H - 66, urlBase = smallBase - 52;
+  // bottom: the challenge, then where to play
+  const smallBase = H - 56, urlBase = smallBase - 50, challengeBase = urlBase - Math.round(44 * CAP) - 30;
   g.textAlign = 'center';
-  g.fillStyle = WHITE; g.font = font(800, 48);
+  g.fillStyle = WHITE; fitText(g, CHALLENGE, 900, 60, maxW, 30);
+  g.fillText(CHALLENGE, cx, challengeBase);
+  g.fillStyle = WHITE; g.font = font(700, 44);
   g.fillText(SITE, cx, urlBase);
-  g.fillStyle = LABEL; fitText(g, FACTS, 600, 30, maxW, 20);
+  g.fillStyle = LABEL; fitText(g, FACTS, 600, 28, maxW, 20);
   g.fillText(FACTS, cx, smallBase);
 
   // under the board: lines and time, quiet
-  const statsBase = urlBase - Math.round(48 * CAP) - 44;
+  const statsBase = challengeBase - Math.round(60 * CAP) - 50;
   const parts = [[num(d.lines), WHITE], [d.lines === 1 ? ' line' : ' lines', LABEL]];
   if (d.timeMs > 0) parts.push(['   ', LABEL], [fmtTime(d.timeMs), WHITE]);
   if (d.quads > 0) parts.push(['   ', LABEL], [num(d.quads), WHITE], [' × 4-line clear', LABEL]);
@@ -187,32 +190,13 @@ function drawCard(g, d) {
   g.textAlign = 'left';
 }
 
-// `tall`: 1080x1920 for phones, the same card in the middle of a Story-sized
-// picture, so it fills the screen and nothing is cut when it's pinched to fit.
-export function drawResultCard(d, { tall = false } = {}) {
+export function drawResultCard(d) {
   const c = document.createElement('canvas');
-  c.width = W; c.height = tall ? TALL_H : H;
+  c.width = W; c.height = H;
   const g = c.getContext('2d');
   g.fillStyle = BG;
   g.fillRect(0, 0, c.width, c.height);
   g.textBaseline = 'alphabetic';
-  if (tall) g.translate(0, Math.round((TALL_H - H) / 2));
   drawCard(g, d);
   return c;
-}
-
-// The text that goes with the picture. Plain facts, so it also makes sense on
-// its own (where the picture doesn't paste) and when a screen reader reads it.
-export function resultText(d, url) {
-  const t = team(d);
-  const first = [`Team score ${num(d.score)}`, `${d.modeLabel || d.mode} mode`, plural(d.lines || 0, 'line')];
-  if (d.quads > 0) first.push(plural(d.quads, 'four-line clear'));
-  if (d.timeMs > 0) first.push(fmtTime(d.timeMs));
-  if (d.newBest) first.push('a new best for us');
-  const rank = rankText(d);
-  if (rank) first.push(rank.charAt(0).toLowerCase() + rank.slice(1));
-  const second = t.duo
-    ? `${t.p1.label} moved, ${t.p2.label} rotated`
-    : `${t.p1.label}: ${num(t.p1.score)} · ${t.p2.label}: ${num(t.p2.score)}`;
-  return [first.join(' · '), second, `Co-op for two, free in the browser, no sign-up: ${url}`].join('\n');
 }

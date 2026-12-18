@@ -7,7 +7,7 @@ import {
   tryRotate as sharedTryRotate,
   hardDropPos,
 } from './shared.js';
-import { drawResultCard, resultText } from './card.js';
+import { drawResultCard } from './card.js';
 
 const BLOCK = 30;
 
@@ -1786,7 +1786,10 @@ function playerLabel(slot) { return playerName_(slot) || `Player ${slot + 1}`; }
 function resultData() {
   const players = [0, 1].map((slot) => {
     const p = state.players?.find((q) => q.slot === slot) || {};
-    return { name: playerName_(slot), color: playerColor(slot), score: p.score || 0 };
+    // In a bot game the page calls its own player "You"; the picture goes to
+    // someone else, so there it is the player's name, or "Me".
+    const name = state.local && bot && slot === 0 ? (playerName || '').trim().slice(0, 20) || 'Me' : playerName_(slot);
+    return { name, color: playerColor(slot), score: p.score || 0 };
   });
   return {
     board: state.board || [],
@@ -1807,9 +1810,9 @@ function resultData() {
 async function shareResult() {
   if (!state?.gameOver) return;
   const d = resultData();
-  const c = drawResultCard(d, { tall: isTouchDevice }); // phones: 9:16, fills a Story
+  const c = drawResultCard(d);
   const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
-  const text = resultText(d, `${location.origin}/r`);
+  const text = `${location.origin}/r`; // only the link: the picture says the rest
   const file = blob ? new File([blob], 'two-player-tetris-result.png', { type: 'image/png' }) : null;
   try {
     if (file && navigator.canShare?.({ files: [file] })) {
@@ -1829,7 +1832,7 @@ async function shareResult() {
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   }
-  if (await copyText(text)) setStatus('Picture saved, and the text with the link is copied. Paste it with the picture.');
+  if (await copyText(text)) setStatus('Picture saved, and the link is copied. Paste it with the picture.');
   else setStatus('Picture saved. Add the link twoplayertetris.com when you post it.');
 }
 
