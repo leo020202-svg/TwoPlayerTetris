@@ -54,6 +54,9 @@ B.close(); await sleep(1500);
 
 // how people play: someone alone who leaves, a card-link visit (person and bot), health extras
 const L = await client({ p: 'c'.repeat(32) }); await sleep(200); L.close(); await sleep(300);
+// alone and tried something (a key or tap), then left; a robot that ran the page; a first move in a bot round
+const T = await client({ p: 'e'.repeat(32) }); await sleep(100); T.send(JSON.stringify({ type: 'touched' })); T.send(JSON.stringify({ type: 'botEvent', what: 'move' })); await sleep(200); T.close(); await sleep(300);
+const R = await client({ p: 'f'.repeat(32) }, { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)' } }); await sleep(200); R.close(); await sleep(300);
 await fetch(`http://localhost:${PORT}/r`, { ...UA, redirect: 'manual' });
 await fetch(`http://localhost:${PORT}/r`, { headers: { 'User-Agent': 'facebookexternalhit/1.1' }, redirect: 'manual' });
 const H = await client({ p: 'd'.repeat(32) }); await sleep(200);
@@ -76,9 +79,12 @@ await sleep(700);
 const b = d.bot;
 say('bot games: presses, games, how they ended, score and pieces', b && b.clicks === 1 && b.invites === 1 && b.games === 2 && b.playMs === 90000 && b.score === 1200 && b.lines === 9 && b.mine === 24 && b.bots === 28 && b.ends.gameover === 1 && b.ends.restart === 1 && d.modes.botduo?.rounds === 1, JSON.stringify(b));
 say('report page shows the bot table', html.includes('Games with the bot') && html.includes('Game over 1') && html.includes('46%'));
+say('report page shows the new alone counts', html.includes('Opened the game alone') && html.includes('did nothing at all') && html.includes('Robots that ran the game page') && html.includes('Games where the person moved'));
 const pl = d.play || {};
 const sum = (o) => Object.values(o || {}).reduce((a, b) => a + b, 0);
-say('alone: two waited and found a partner, two left alone', sum(pl.lone_paired) === 2 && sum(pl.lone_left) >= 2 && !pl.lone_leftAfterBot, JSON.stringify({ paired: pl.lone_paired, left: pl.lone_left }));
+say('alone: the host who waited found a partner (the joining friend is not counted)', sum(pl.alone_paired) === 1 && !pl.lone_paired, JSON.stringify(pl.alone_paired));
+say('alone: left after doing nothing, after trying something, robots apart, timed to the page closing', sum(pl.alone_leftUntouched) === 2 && pl.alone_leftUntouched['<5 s'] === 2 && sum(pl.alone_left) === 1 && pl.alone_robots === 1 && !pl.alone_leftAfterBot, JSON.stringify({ untouched: pl.alone_leftUntouched, left: pl.alone_left, robots: pl.alone_robots }));
+say('bot rounds where the person moved', d.bot?.moved === 1, JSON.stringify(d.bot));
 say('a pair split up after its rounds', pl.pairs === 1 && sum(pl.pairRounds) === 1, JSON.stringify({ pairs: pl.pairs, rounds: pl.pairRounds }));
 say('online round endings and game-over levels per mode', pl.ends?.shared?.gameover >= 1 && pl.ends?.shared?.mode === 1 && pl.ends?.split?.left === 1 && sum(pl.levels?.shared) >= 1, JSON.stringify({ ends: pl.ends, levels: pl.levels }));
 say('rounds by hour', sum(pl.hours) === d.rounds, JSON.stringify(pl.hours));

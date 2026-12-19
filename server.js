@@ -461,9 +461,10 @@ function resumeRoom(room) {
 }
 
 function leaveRoom(room, playerId) {
-  // Leaving the site without ever having a partner: how long did they wait?
+  // Leaving the site without ever having a partner: how long were they on the
+  // page? Up to when it was closed, not to the room closing 10 minutes later.
   const p = room.players[playerId];
-  if (p?.aloneSince) stats.lone('left', Date.now() - p.aloneSince, !!p.playedBot);
+  if (p?.aloneSince) stats.lone('left', (p.awayAt || Date.now()) - p.aloneSince, { playedBot: !!p.playedBot, touched: !!p.touched, human: p.human !== false });
   removePlayerFromRoom(room, playerId);
   if (room.order.length) resumeRoom(room);
   deleteRoomIfEmpty(room);
@@ -1115,6 +1116,7 @@ wss.on('connection', (ws, req) => {
     clearTimeout(p.awayTimer);
     p.awayTimer = null;
     p.away = false;
+    p.awayAt = 0;
     p.lastSeq = 0; // the page's move counter starts again from 0
     ws.playerId = playerId;
     ws.roomCode = seatRoom.code;
@@ -1128,7 +1130,7 @@ wss.on('connection', (ws, req) => {
     stats.gameLoad(req, ws.connectIp, ws.internal, ws.source);
     const room = createRoom();
     addPlayerToRoom(room, ws, playerId);
-    if (!ws.internal) room.players[playerId].aloneSince = Date.now();
+    if (!ws.internal) Object.assign(room.players[playerId], { aloneSince: Date.now(), human: stats.isHumanReq(req) });
     sendWelcome(ws, room, playerId);
     logLine(`player=${playerId} connected ip=${ws.connectIp} room=${room.code} slot=0`);
     broadcast(room);
@@ -1153,11 +1155,18 @@ wss.on('connection', (ws, req) => {
       if (!ws.internal && ws.localRoundTimes.length < 20) { ws.localRoundTimes.push(now); stats.localRound(msg.what, msg.mode, msg.ms, msg.kind, msg); }
       return;
     }
-    // Bot games: the button was pressed, or a friend was invited after playing with the bot.
+    // Bot games: the button was pressed, the person moved a piece in a bot round, or a friend was invited after playing with the bot.
     if (msg.type === 'botEvent') {
       const now = Date.now();
       ws.botEventTimes = (ws.botEventTimes || []).filter((t) => now - t < 60_000);
       if (!ws.internal && ws.botEventTimes.length < 10) { ws.botEventTimes.push(now); stats.botEvent(msg.what); }
+      return;
+    }
+    // The page's first key, tap, click or scroll: a person doing something
+    // (robots that run the page never send it).
+    if (msg.type === 'touched') {
+      const p = rooms.get(ws.roomCode)?.players[playerId];
+      if (p) p.touched = true;
       return;
     }
     if (msg.type === 'health') {
@@ -1194,12 +1203,13 @@ wss.on('connection', (ws, req) => {
       broadcast(currentRoom);
       deleteRoomIfEmpty(currentRoom);
       addPlayerToRoom(targetRoom, ws, playerId);
-      Object.assign(targetRoom.players[playerId], { aloneSince: before?.aloneSince || 0, playedBot: before?.playedBot });
+      Object.assign(targetRoom.players[playerId], { aloneSince: before?.aloneSince || 0, playedBot: before?.playedBot, touched: before?.touched, human: before?.human });
       if (targetRoom.order.length === 2) {
-        // Both now have a partner: how long had each of them been alone?
+        // A partner arrived: how long had the one who was waiting been alone?
+        // (The friend who just joined by the link or code had no wait to speak of.)
         for (const id of targetRoom.order) {
           const q = targetRoom.players[id];
-          if (q.aloneSince) stats.lone('paired', Date.now() - q.aloneSince, !!q.playedBot);
+          if (q.aloneSince && id !== playerId) stats.lone('paired', Date.now() - q.aloneSince, { human: q.human !== false });
           q.aloneSince = 0;
         }
         targetRoom.pairStart = Date.now(); targetRoom.pairRounds = 0; targetRoom.pairInternal = roomIsInternal(targetRoom);
@@ -1223,7 +1233,7 @@ wss.on('connection', (ws, req) => {
       deleteRoomIfEmpty(currentRoom);
       const fresh = createRoom();
       addPlayerToRoom(fresh, ws, playerId);
-      Object.assign(fresh.players[playerId], { aloneSince: before?.aloneSince || 0, playedBot: before?.playedBot });
+      Object.assign(fresh.players[playerId], { aloneSince: before?.aloneSince || 0, playedBot: before?.playedBot, touched: before?.touched, human: before?.human });
       sendWelcome(ws, fresh, playerId);
       logLine(`player=${playerId} newRoom room=${fresh.code} (left room=${oldCode})`);
       broadcast(fresh);
@@ -1343,6 +1353,7 @@ wss.on('connection', (ws, req) => {
     if (!ws.seat) { leaveRoom(room, playerId); return; }
     // Keep the seat for a while so the same tab can come back.
     p.away = true;
+    p.awayAt = Date.now();
     if (room.running && !room.paused) { room.paused = true; clearRoomTimers(room); }
     const grace = room.order.length >= 2 ? GRACE_PAIRED_MS : GRACE_ALONE_MS;
     p.awayTimer = setTimeout(() => {

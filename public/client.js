@@ -441,6 +441,7 @@ function onServerMessage(e) {
     return;
   }
   if (msg.type === 'welcome') {
+    sendTouched(); // a key or tap before the connection was up
     // Only a welcome after a lost connection is a reconnect; joining a friend's room
     // also sends a welcome, and must not say "Reconnected".
     const wasOffline = everConnected && offline;
@@ -981,7 +982,7 @@ function attemptLocalHardDrop() {
 function doMove(action) {
   if (firstMoveFrom && !localGame) { if (health.firstMoves.length < 5) health.firstMoves.push(Date.now() - firstMoveFrom); firstMoveFrom = 0; }
   // Playing with a bot (also on phones): the buttons steer player 1 of the local game.
-  if (localGame) { if (bot) localGame.act(0, action); return; }
+  if (localGame) { if (bot) localAct(0, action); return; }
   if (!isDuoActionAllowed(action)) return;
   if (!canControl() || !myPredicted) return;
   health.moves++;
@@ -1160,7 +1161,7 @@ function localKeyDown(e) {
   if (e.repeat) return;
   const [keySlot, action] = m;
   const slot = bot ? 0 : keySlot; // with a bot partner, either set of keys steers player 1
-  const run = () => { localGame?.act(slot, action); }; // not counted in the health report's moves: those are for online play
+  const run = () => { localAct(slot, action); }; // not counted in the health report's moves: those are for online play
   if (action === 'left' || action === 'right') startRepeat(`local${slot}${action}`, action, false, run);
   else if (action === 'down') startRepeat(`local${slot}down`, action, true, run);
   else run();
@@ -1192,6 +1193,29 @@ function countBotPieces(s) {
   });
 }
 function sendBotEvent(what) { if (ws?.readyState === 1) ws.send(JSON.stringify({ type: 'botEvent', what })); }
+// A move in a local game. In a bot round the first one is told to the stats, so
+// they can tell rounds the person played from rounds left to the bot.
+let botMovedThisRound = false;
+function localAct(slot, action) {
+  if (bot && !botMovedThisRound) { botMovedThisRound = true; sendBotEvent('move'); }
+  localGame?.act(slot, action);
+}
+
+// The page's first key, tap, click or scroll, told once to the stats: people who
+// left alone without doing anything are counted apart from those who tried things.
+let touchedPending = false, touchedSent = false;
+function sendTouched() {
+  if (!touchedPending || touchedSent || ws?.readyState !== 1) return;
+  ws.send(JSON.stringify({ type: 'touched' }));
+  touchedSent = true;
+}
+const FIRST_INPUTS = ['pointerdown', 'keydown', 'wheel', 'touchstart'];
+function onFirstInput() {
+  for (const t of FIRST_INPUTS) removeEventListener(t, onFirstInput, true);
+  touchedPending = true;
+  sendTouched();
+}
+for (const t of FIRST_INPUTS) addEventListener(t, onFirstInput, { capture: true, passive: true });
 let botPlayedHere = false; // this page has played with the bot: an invite afterwards counts as one the bot led to
 // Closing the page in the middle of a bot game.
 window.addEventListener('pagehide', () => { if (bot) reportLocalRound('end', 'left'); });
@@ -1200,6 +1224,7 @@ function startLocalRound(mode) {
   if (!localGame) return;
   reportLocalRound('end', mode && mode !== state?.mode ? 'mode' : 'restart');
   localGame.start(mode);
+  botMovedThisRound = false;
   reportLocalRound('start');
 }
 
@@ -1425,7 +1450,9 @@ function render() {
     overlayOn(ctx, c, 'ALMOST THERE', 'Waiting for your friend to reconnect…');
   }
   else if (!state.running && state.playerCount < 2) {
-    overlayOn(ctx, c, 'Waiting for player 2', 'Invite a friend, or play with a bot');
+    // On phones the board starts low on the first screen, so the waiting text
+    // and PLAY WITH A BOT sit at its top there (style.css: .touch .board-cta).
+    overlayOn(ctx, c, 'Waiting for player 2', 'Invite a friend, or play with a bot', null, isTouchDevice ? WAIT_TOP_TOUCH : 0.5);
   }
 
   if (state.mode === 'architect' && state.running && state.silhouette) {
@@ -1672,21 +1699,25 @@ function drawArchitectCelebration(g, c, level) {
   g.restore();
 }
 
-function overlayOn(g, c, title, subtitle, accent = null) {
+// Where the waiting text sits on phones, as a share of the board's height (from the top).
+const WAIT_TOP_TOUCH = 0.1;
+// at: the text's height on the board, as a share from the top (0.5 = the middle).
+function overlayOn(g, c, title, subtitle, accent = null, at = 0.5) {
+  const y = c.height * at;
   g.fillStyle = 'rgba(0,0,0,0.7)';
   g.fillRect(0, 0, c.width, c.height);
   g.fillStyle = '#fff';
   g.textAlign = 'center';
   g.font = 'bold 22px ui-sans-serif, system-ui, sans-serif';
-  g.fillText(title, c.width / 2, c.height / 2 - 8);
+  g.fillText(title, c.width / 2, y - 8);
   g.font = '14px ui-sans-serif, system-ui, sans-serif';
   g.fillStyle = '#cfd4e6';
-  g.fillText(subtitle, c.width / 2, c.height / 2 + 16);
+  g.fillText(subtitle, c.width / 2, y + 16);
   if (accent) {
     // a new record: the same gold as the best-score box
     g.font = 'bold 16px ui-sans-serif, system-ui, sans-serif';
     g.fillStyle = '#ffd93d';
-    g.fillText(accent, c.width / 2, c.height / 2 + 46);
+    g.fillText(accent, c.width / 2, y + 46);
   }
 }
 

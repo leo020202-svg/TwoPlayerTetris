@@ -455,6 +455,8 @@ html, body {
 .board-wrap { position: relative; }
 .board-cta { position: absolute; left: 50%; top: calc(50% + 44px); transform: translateX(-50%); white-space: nowrap; }
 .board-cta[hidden] { display: none; }
+/* Phones: the waiting text is drawn near the board's top (WAIT_TOP_TOUCH in client.js), so the button follows it onto the first screen. */
+.touch .board-cta { top: calc(10% + 36px); }
 /* Second to INVITE A FRIEND: cyan edge and text, dark inside. */
 .board-cta { height: var(--control-h, 36px); padding-top: 0; padding-bottom: 0; }
 .btn.primary.board-cta { background: rgba(76, 207, 255, 0.24); color: #4ccfff; border-color: #4ccfff; }

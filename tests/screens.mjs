@@ -35,6 +35,16 @@ for (const screen of ['1920x1080', '1536x864', '1366x768', '1280x720', '1024x768
   ok(d.pageErrors.length === 0 && d.serverErrors.length === 0, `${screen}: no errors`, d.pageErrors[0] || d.serverErrors[0] || '');
 }
 
+// ---- phones and tablets: someone alone sees PLAY WITH A BOT on the board without scrolling ----
+// 390x664: what an iPhone 13 shows in Safari, below its bars. (An iPhone SE, 320x568, is too
+// short: its board starts near the bottom of the first screen. Known gap, not tested.)
+for (const screen of ['390x664m', '360x640m', '414x896m', '768x1024t']) {
+  const d = drive(screen, [{ wait: 1200 }, { eval: `(() => { const b = document.getElementById('botBtn'), r = b.getBoundingClientRect(), w = document.getElementById('boardWrap').getBoundingClientRect();
+    return { shown: !b.hidden, top: Math.round(r.top), bottom: Math.round(r.bottom), h: innerHeight, inBoard: r.top >= w.top && r.bottom <= w.bottom }; })()` }]);
+  const m = d.log.find((x) => x.eval)?.result;
+  ok(m && m.shown && m.inBoard && m.top >= 0 && m.bottom <= m.h, `${screen}: PLAY WITH A BOT is on the board and on the first screen`, JSON.stringify(m));
+}
+
 // ---- phones and tablets: the online game with on-screen buttons ----
 for (const screen of ['390x844m', '360x640m', '414x896m', '768x1024t', '844x390m']) {
   const d = drive(screen, [{ look: 'open' }, { join: true }, { wait: 1500 }, { eval: MEASURE }, { look: 'a' }, { eval: 'scrollY' },

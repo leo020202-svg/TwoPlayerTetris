@@ -53,6 +53,7 @@ function online(name, env, secs) {
 passFail('Local co-op rules (node)', 'local.test.mjs');
 passFail('Server: stats, health, local rounds', 'server-stats.test.mjs');
 passFail('Server: reconnect and seats', 'server-reconnect.test.mjs');
+passFail('Server: time alone in a room, reloads', 'server-alone.test.mjs');
 passFail('Server: modes, Architect, bad messages', 'server-rest.test.mjs');
 passFail('Local co-op in a real browser', 'local-browser.mjs');
 passFail('Bot partner rules (node)', 'bot.test.mjs');

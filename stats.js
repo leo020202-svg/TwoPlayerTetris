@@ -62,7 +62,9 @@ const emptyDay = () => ({
 const MODE_FIELDS = ['picked', 'rounds', 'finished', 'playMs'];
 // ---- how people play (all counts; nothing per person) ----
 const bucket = (v, edges) => { for (const [max, label] of edges) if (v < max) return label; return edges.at(-1)[1]; };
-const WAIT_BUCKETS = [[10_000, '<10 s'], [60_000, '10-60 s'], [300_000, '1-5 min'], [Infinity, '5 min+']];
+// Alone in a room, counted this way since 19 Dec 2026: up to the page being closed, finer at the start.
+// (Before that, lone_* was timed to the room closing 10 minutes later and counted the joining friend too.)
+const ALONE_BUCKETS = [[5_000, '<5 s'], [15_000, '5-15 s'], [60_000, '15-60 s'], [300_000, '1-5 min'], [Infinity, '5 min+']];
 const PAIR_BUCKETS = [[2, '1'], [3, '2'], [6, '3-5'], [11, '6-10'], [Infinity, '11+']];
 const LEVEL_BUCKETS = [[2, '1'], [3, '2'], [4, '3'], [5, '4'], [7, '5-6'], [10, '7-9'], [Infinity, '10+']];
 const FIRST_MOVE_BUCKETS = [[2000, '<2 s'], [5000, '2-5 s'], [10_000, '5-10 s'], [30_000, '10-30 s'], [Infinity, '30 s+']];
@@ -78,9 +80,9 @@ function addDeep(t, b) {
 const bump2 = (obj, a, b, n = 1) => { const o = (obj[a] ??= {}); o[b] = (o[b] || 0) + n; };
 
 const BOT_ENDS = ['gameover', 'stop', 'friend', 'keyboard', 'restart', 'mode', 'left'];
-const emptyBot = () => ({ clicks: 0, invites: 0, games: 0, playMs: 0, score: 0, lines: 0, mine: 0, bots: 0, ends: {} });
+const emptyBot = () => ({ clicks: 0, invites: 0, games: 0, moved: 0, playMs: 0, score: 0, lines: 0, mine: 0, bots: 0, ends: {} });
 function addBot(t, b) {
-  for (const f of ['clicks', 'invites', 'games', 'playMs', 'score', 'lines', 'mine', 'bots']) t[f] = (t[f] || 0) + (b[f] || 0);
+  for (const f of ['clicks', 'invites', 'games', 'moved', 'playMs', 'score', 'lines', 'mine', 'bots']) t[f] = (t[f] || 0) + (b[f] || 0);
   for (const [k, n] of Object.entries(b.ends || {})) t.ends[k] = (t.ends[k] || 0) + n;
 }
 const LOCAL_ROUND_MODES = ['shared', 'split', 'garbage', 'relay', 'duo', 'architect']; // local co-op, counted as local<mode>
@@ -202,6 +204,7 @@ export function createStats({ file, ownHosts, saveMs = 30_000, keepDays = 400, l
 
   return {
     isInternal,
+    isHumanReq: (req) => isHuman(req?.headers?.['user-agent'] || ''),
 
     // The server sent an HTML page (200, or 304 when the browser had it cached).
     // Only a raw "requests" figure: bots often fetch pages without running them.
@@ -343,11 +346,17 @@ export function createStats({ file, ownHosts, saveMs = 30_000, keepDays = 400, l
     },
 
     // A visitor's time alone in a room ended: a partner arrived ('paired') or they left ('left').
-    lone(how, ms, playedBot) {
+    // Someone who opened the game on their own (not by a friend's link): a
+    // partner arrived after ms, or they closed the page after ms without one.
+    // Split by what they did: played the bot, did something (key, tap, click,
+    // scroll), or nothing at all. Robots that run the page are only counted.
+    lone(how, ms, { playedBot = false, touched = false, human = true } = {}) {
       if (how !== 'paired' && how !== 'left') return;
-      const key = how === 'left' && playedBot ? 'leftAfterBot' : how;
-      bump2((currentDay().play ??= {}), `lone_${key}`, bucket(Math.max(0, ms), WAIT_BUCKETS));
+      const play = (currentDay().play ??= {});
       dirty = true;
+      if (!human) { if (how === 'left') play.alone_robots = (play.alone_robots || 0) + 1; return; }
+      const key = how === 'paired' ? 'paired' : playedBot ? 'leftAfterBot' : touched ? 'left' : 'leftUntouched';
+      bump2(play, `alone_${key}`, bucket(Math.max(0, ms), ALONE_BUCKETS));
     },
 
     // Two players stopped playing together: how many rounds did they play?
@@ -368,9 +377,10 @@ export function createStats({ file, ownHosts, saveMs = 30_000, keepDays = 400, l
     },
 
     botEvent(what) {
-      if (what !== 'click' && what !== 'invite') return;
+      const field = { click: 'clicks', invite: 'invites', move: 'moved' }[what];
+      if (!field) return;
       const b = (currentDay().bot ??= emptyBot());
-      b[what === 'click' ? 'clicks' : 'invites']++;
+      b[field] = (b[field] || 0) + 1;
       dirty = true;
     },
 
@@ -594,15 +604,20 @@ function renderHtml(state) {
   const playSince = playKeys.length ? dayLabel(playKeys[0]) : 'now';
   const pw = sumDays(days, daysBack(7)).play || {};
   const dist = (obj, order) => { const t = Object.values(obj || {}).reduce((a, b) => a + b, 0); return t ? order.filter((k) => obj[k]).map((k) => `${esc(k)}: ${num(obj[k])} (${Math.round((100 * obj[k]) / t)}%)`).join(' · ') : '<span class="muted">nothing yet</span>'; };
-  const waits = WAIT_BUCKETS.map((b) => b[1]);
+  const waits = ALONE_BUCKETS.map((b) => b[1]);
+  const sumOf = (o) => Object.values(o || {}).reduce((a, b) => a + b, 0);
+  const oldLone = sumOf(pw.lone_paired) + sumOf(pw.lone_left) + sumOf(pw.lone_leftAfterBot);
   const perMode = (obj, order) => Object.keys(MODE_NAMES).filter((m) => obj?.[m]).map((m) => `<tr><td>${esc(MODE_NAMES[m])}</td><td>${dist(obj[m], order)}</td></tr>`).join('') || '<tr><td class="muted">Nothing yet</td><td></td></tr>';
   const hourCounts = Array.from({ length: 24 }, (_, h) => pw.hours?.[h] || 0), maxH = Math.max(1, ...hourCounts);
   const inviteJoins = sumDays(days, daysBack(7)).joinSources?.['invite link'] || 0;
   const playHtml = `<div class="scroll"><table>
-<tr><th>Alone in a room</th><th></th></tr>
-<tr><td>A partner arrived after</td><td>${dist(pw.lone_paired, waits)}</td></tr>
-<tr><td>Left alone after</td><td>${dist(pw.lone_left, waits)}</td></tr>
-<tr><td>Left alone after, having played with the bot</td><td>${dist(pw.lone_leftAfterBot, waits)}</td></tr>
+<tr><th>Opened the game alone</th><th></th></tr>
+<tr><td>A friend arrived after</td><td>${dist(pw.alone_paired, waits)}</td></tr>
+<tr><td>Left without a partner, having played with the bot</td><td>${dist(pw.alone_leftAfterBot, waits)}</td></tr>
+<tr><td>Left without a partner, did something else (key, tap, click, scroll)</td><td>${dist(pw.alone_left, waits)}</td></tr>
+<tr><td>Left without a partner, did nothing at all</td><td>${dist(pw.alone_leftUntouched, waits)}</td></tr>
+<tr><td>Robots that ran the game page</td><td>${num(pw.alone_robots)}</td></tr>
+${oldLone ? `<tr><td class="muted">Old count, until 19 Dec (timed to the room closing, joining friends counted too)</td><td class="muted">partner arrived ${num(sumOf(pw.lone_paired))} · left alone ${num(sumOf(pw.lone_left))} · left after the bot ${num(sumOf(pw.lone_leftAfterBot))}</td></tr>` : ''}
 <tr><th>Pairs</th><th></th></tr>
 <tr><td>Rounds a pair played together</td><td>${dist(pw.pairRounds, PAIR_BUCKETS.map((b) => b[1]))}</td></tr>
 <tr><td>Time a pair stayed together</td><td>${pw.pairs ? `${(pw.pairMs / pw.pairs / 60_000).toFixed(1)} min on average (${num(pw.pairs)} pairs)` : ''}</td></tr>
@@ -620,7 +635,7 @@ function renderHtml(state) {
 <div class="scroll"><table>${perMode(pw.levels, LEVEL_BUCKETS.map((b) => b[1]))}</table></div>
 <p class="muted">Rounds started by hour (UTC):</p>
 <div class="scroll"><table><tr>${hourCounts.map((n, h) => `<td style="text-align:center;padding:4px 3px"><div style="height:${Math.round((40 * n) / maxH)}px;width:14px;margin:0 auto;background:#4ccfff"></div><div class="muted">${h}</div></td>`).join('')}</tr></table></div>
-<p class="muted">Alone in a room: from opening the game until a partner arrives or the page is left for good. Rounds a pair played: counted when the pair splits up. First move: the first key or tap after a round with a friend starts.</p>`;
+<p class="muted">Opened the game alone: someone who came without a friend's link, from opening the game until a friend arrives or the page is closed (a reload is not leaving). The friend who joins is not counted here. Rounds a pair played: counted when the pair splits up. First move: the first key or tap after a round with a friend starts.</p>`;
 
   // Games with the bot: today, last 7 days, all
   const botKeys = Object.keys(days).filter((k) => days[k].bot).sort();
@@ -629,7 +644,7 @@ function renderHtml(state) {
     const b = t.bot || emptyBot();
     const avg = (n) => (b.games ? Math.round(n / b.games) : 0);
     const share = b.mine + b.bots ? `${Math.round((100 * b.mine) / (b.mine + b.bots))}%` : '';
-    return `<tr${b.clicks || b.games ? '' : ' class="zero"'}><td>${label}</td><td>${num(b.clicks)}</td><td>${num(b.games)}</td><td>${b.games ? `${(b.playMs / b.games / 60_000).toFixed(1)} min` : ''}</td><td>${b.games ? num(avg(b.score)) : ''}</td><td>${b.games ? num(avg(b.lines)) : ''}</td><td>${share}</td><td>${num(b.invites)}</td></tr>`;
+    return `<tr${b.clicks || b.games ? '' : ' class="zero"'}><td>${label}</td><td>${num(b.clicks)}</td><td>${num(b.games)}</td><td>${num(b.moved)}</td><td>${b.games ? `${(b.playMs / b.games / 60_000).toFixed(1)} min` : ''}</td><td>${b.games ? num(avg(b.score)) : ''}</td><td>${b.games ? num(avg(b.lines)) : ''}</td><td>${share}</td><td>${num(b.invites)}</td></tr>`;
   };
   const botWeek = sumDays(days, daysBack(7)).bot || emptyBot();
   const botRows = [['Today', sumDays(days, daysBack(1))], ['Last 7 days', sumDays(days, daysBack(7))], ['All', sumDays(days, botKeys)]].map(([l, t]) => botRow(l, t)).join('');
@@ -667,7 +682,7 @@ ${dailyRows}
 ${playHtml}
 <h2>Games with the bot (counting since ${esc(botSince)})</h2>
 <div class="scroll"><table>
-<tr><th></th><th>Pressed PLAY WITH A BOT</th><th>Games</th><th>Average game</th><th>Average score</th><th>Average lines</th><th>Pieces placed by the person</th><th>Invited a friend after</th></tr>
+<tr><th></th><th>Pressed PLAY WITH A BOT</th><th>Games</th><th>Games where the person moved</th><th>Average game</th><th>Average score</th><th>Average lines</th><th>Pieces placed by the person</th><th>Invited a friend after</th></tr>
 ${botRows}
 </table></div>
 ${botEnds}

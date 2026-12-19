@@ -16,6 +16,7 @@ The result of the last run is kept in the temp folder as `tpt-last-test-run.txt`
 | Local co-op rules | `local.test.mjs` | Line clears, scoring, levels, hold, game over, Split halves, 120,000 random moves with nothing illegal |
 | Server: stats | `server-stats.test.mjs` | Rounds, play time, players, sources, modes, local rounds, device health and its limits, report page |
 | Server: reconnect | `server-reconnect.test.mjs` | A dropped connection keeps its seat, the game pauses and resumes, abandoned rooms close |
+| Server: time alone | `server-alone.test.mjs` | Someone alone is timed to the page closing (not the room closing), a reload is one visit |
 | Server: modes | `server-rest.test.mjs` | Instant hard drop, Architect rules, spawn positions, bad messages |
 | Local co-op, real browser | `local-browser.mjs` | Both key sets, key-to-screen time, hold, game over and restart, Split, focused buttons, hidden-tab pause, friend joining, share picture, stats |
 | Screen sizes | `screens.mjs` | 1920x1080, 1536x864, 1366x768, 1280x720, 1024x768: whole board on screen, no sideways scroll, keys work. Phones 390x844, 360x640, 414x896 and tablet 768x1024: board and all buttons on one screen, taps work |
