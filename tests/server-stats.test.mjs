@@ -57,6 +57,10 @@ const L = await client({ p: 'c'.repeat(32) }); await sleep(200); L.close(); awai
 // alone and tried something (a key or tap), then left; a robot that ran the page; a first move in a bot round
 const T = await client({ p: 'e'.repeat(32) }); await sleep(100); T.send(JSON.stringify({ type: 'touched' })); T.send(JSON.stringify({ type: 'botEvent', what: 'move' })); await sleep(200); T.close(); await sleep(300);
 const R = await client({ p: 'f'.repeat(32) }, { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)' } }); await sleep(200); R.close(); await sleep(300);
+// first press: a phone that scrolled first (sent twice: only the first counts), a computer that pressed invite, a made-up word
+const P1 = await client({ p: 'g'.repeat(32) }, PHONE); await sleep(100); P1.send(JSON.stringify({ type: 'touched' })); P1.send(JSON.stringify({ type: 'first', what: 'scroll', ms: 3200 })); P1.send(JSON.stringify({ type: 'first', what: 'bot', ms: 9000 })); await sleep(200); P1.close(); await sleep(300);
+const C1 = await client({ p: 'h'.repeat(32) }); await sleep(100); C1.send(JSON.stringify({ type: 'touched' })); C1.send(JSON.stringify({ type: 'first', what: 'invite', ms: 1500 })); await sleep(200); C1.close(); await sleep(300);
+const C2 = await client({ p: 'i'.repeat(32) }); await sleep(100); C2.send(JSON.stringify({ type: 'touched' })); C2.send(JSON.stringify({ type: 'first', what: '<b>hack</b>', ms: 'soon' })); await sleep(200); C2.close(); await sleep(300);
 await fetch(`http://localhost:${PORT}/r`, { ...UA, redirect: 'manual' });
 await fetch(`http://localhost:${PORT}/r`, { headers: { 'User-Agent': 'facebookexternalhit/1.1' }, redirect: 'manual' });
 const H = await client({ p: 'd'.repeat(32) }); await sleep(200);
@@ -83,8 +87,11 @@ say('report page shows the new alone counts', html.includes('Opened the game alo
 const pl = d.play || {};
 const sum = (o) => Object.values(o || {}).reduce((a, b) => a + b, 0);
 say('alone: the host who waited found a partner (the joining friend is not counted)', sum(pl.alone_paired) === 1 && !pl.lone_paired, JSON.stringify(pl.alone_paired));
-say('alone: left after doing nothing, after trying something, robots apart, timed to the page closing', sum(pl.alone_leftUntouched) === 2 && pl.alone_leftUntouched['<5 s'] === 2 && sum(pl.alone_left) === 1 && pl.alone_robots === 1 && !pl.alone_leftAfterBot, JSON.stringify({ untouched: pl.alone_leftUntouched, left: pl.alone_left, robots: pl.alone_robots }));
+say('alone: left after doing nothing, after trying something, robots apart, timed to the page closing', sum(pl.alone_leftUntouched) === 2 && pl.alone_leftUntouched['<5 s'] === 2 && sum(pl.alone_left) === 4 && pl.alone_robots === 1 && !pl.alone_leftAfterBot, JSON.stringify({ untouched: pl.alone_leftUntouched, left: pl.alone_left, robots: pl.alone_robots }));
 say('bot rounds where the person moved', d.bot?.moved === 1, JSON.stringify(d.bot));
+say('first press: what and how soon, phones and computers apart, once per visit, unknown words = other', pl.first_phone?.scroll === 1 && !pl.first_phone?.bot && pl.first_computer?.invite === 1 && pl.first_computer?.other === 1 && pl.firstAfter_phone?.['2-5 s'] === 1 && pl.firstAfter_computer?.['<2 s'] === 1 && !Object.keys(pl.first_computer).some((k) => k.includes('<')), JSON.stringify({ c: pl.first_computer, p: pl.first_phone, ac: pl.firstAfter_computer, ap: pl.firstAfter_phone }));
+say('alone, phones apart: the phone that left after trying something', sum(pl.alone_phone_left) === 1 && !pl.alone_phone_leftUntouched && !pl.alone_phone_paired, JSON.stringify({ pl: pl.alone_phone_left, pu: pl.alone_phone_leftUntouched }));
+say('report page shows the first-press table and the phone rows', html.includes('First thing pressed by someone alone') && html.includes('Phones (') && html.includes('Computers ('));
 say('a pair split up after its rounds', pl.pairs === 1 && sum(pl.pairRounds) === 1, JSON.stringify({ pairs: pl.pairs, rounds: pl.pairRounds }));
 say('online round endings and game-over levels per mode', pl.ends?.shared?.gameover >= 1 && pl.ends?.shared?.mode === 1 && pl.ends?.split?.left === 1 && sum(pl.levels?.shared) >= 1, JSON.stringify({ ends: pl.ends, levels: pl.levels }));
 say('rounds by hour', sum(pl.hours) === d.rounds, JSON.stringify(pl.hours));

@@ -1203,15 +1203,43 @@ function localAct(slot, action) {
 
 // The page's first key, tap, click or scroll, told once to the stats: people who
 // left alone without doing anything are counted apart from those who tried things.
-let touchedPending = false, touchedSent = false;
+let touchedPending = false, touchedSent = false, firstWhat = '', firstMs = 0;
 function sendTouched() {
   if (!touchedPending || touchedSent || ws?.readyState !== 1) return;
   ws.send(JSON.stringify({ type: 'touched' }));
+  ws.send(JSON.stringify({ type: 'first', what: firstWhat, ms: firstMs }));
   touchedSent = true;
 }
+// The first thing pressed, for the stats (what people do when they arrive alone).
+// The server keeps only the words in its own list; anything else counts as 'other'.
+function whatWasPressed(e) {
+  const t = e.target instanceof Element ? e.target : null;
+  const on = (sel) => !!t?.closest(sel);
+  if (e.type === 'wheel') return 'scroll';
+  if (e.type === 'keydown') {
+    if (on('#nameInput')) return 'name';
+    if (on('#joinForm')) return 'join';
+    return on('input, textarea') ? 'typing' : 'key';
+  }
+  if (on('#copyCode, #inviteLink, #roomCode, #inviteCap, #botInvite, #botInviteLink, #botCode')) return 'invite';
+  if (on('#joinForm')) return 'join';
+  if (on('#botBtn')) return 'bot';
+  if (on('#localBtn')) return 'keyboard';
+  if (on('.mode-btn')) return 'mode';
+  if (on('#touchControls, [data-action]')) return 'game buttons';
+  if (on('#boardWrap')) return 'board';
+  if (on('#nameInput')) return 'name';
+  if (on('.color-swatches')) return 'colour';
+  if (on('a[href]')) return 'link';
+  // a touch on an empty part of the page is nearly always the start of a scroll
+  if (e.pointerType === 'touch' || e.type === 'touchstart') return 'scroll';
+  return 'other';
+}
 const FIRST_INPUTS = ['pointerdown', 'keydown', 'wheel', 'touchstart'];
-function onFirstInput() {
+function onFirstInput(e) {
   for (const t of FIRST_INPUTS) removeEventListener(t, onFirstInput, true);
+  firstWhat = whatWasPressed(e);
+  firstMs = Math.round(performance.now()); // since the page started opening
   touchedPending = true;
   sendTouched();
 }

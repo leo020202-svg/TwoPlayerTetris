@@ -65,6 +65,9 @@ const bucket = (v, edges) => { for (const [max, label] of edges) if (v < max) re
 // Alone in a room, counted this way since 19 Dec 2026: up to the page being closed, finer at the start.
 // (Before that, lone_* was timed to the room closing 10 minutes later and counted the joining friend too.)
 const ALONE_BUCKETS = [[5_000, '<5 s'], [15_000, '5-15 s'], [60_000, '15-60 s'], [300_000, '1-5 min'], [Infinity, '5 min+']];
+// What someone alone pressed first, and how long after the page opened (since 19 Dec 2026).
+const FIRST_WHATS = ['invite', 'join', 'bot', 'keyboard', 'mode', 'game buttons', 'board', 'key', 'typing', 'name', 'colour', 'link', 'scroll', 'other'];
+const FIRST_AFTER_BUCKETS = [[2_000, '<2 s'], [5_000, '2-5 s'], [15_000, '5-15 s'], [60_000, '15-60 s'], [Infinity, '1 min+']];
 const PAIR_BUCKETS = [[2, '1'], [3, '2'], [6, '3-5'], [11, '6-10'], [Infinity, '11+']];
 const LEVEL_BUCKETS = [[2, '1'], [3, '2'], [4, '3'], [5, '4'], [7, '5-6'], [10, '7-9'], [Infinity, '10+']];
 const FIRST_MOVE_BUCKETS = [[2000, '<2 s'], [5000, '2-5 s'], [10_000, '5-10 s'], [30_000, '10-30 s'], [Infinity, '30 s+']];
@@ -350,13 +353,24 @@ export function createStats({ file, ownHosts, saveMs = 30_000, keepDays = 400, l
     // partner arrived after ms, or they closed the page after ms without one.
     // Split by what they did: played the bot, did something (key, tap, click,
     // scroll), or nothing at all. Robots that run the page are only counted.
-    lone(how, ms, { playedBot = false, touched = false, human = true } = {}) {
+    lone(how, ms, { playedBot = false, touched = false, human = true, phone = false } = {}) {
       if (how !== 'paired' && how !== 'left') return;
       const play = (currentDay().play ??= {});
       dirty = true;
       if (!human) { if (how === 'left') play.alone_robots = (play.alone_robots || 0) + 1; return; }
       const key = how === 'paired' ? 'paired' : playedBot ? 'leftAfterBot' : touched ? 'left' : 'leftUntouched';
-      bump2(play, `alone_${key}`, bucket(Math.max(0, ms), ALONE_BUCKETS));
+      const b = bucket(Math.max(0, ms), ALONE_BUCKETS);
+      bump2(play, `alone_${key}`, b); // everyone
+      if (phone) bump2(play, `alone_phone_${key}`, b); // phones also apart (computers = everyone minus phones)
+    },
+
+    // Someone alone pressed something for the first time: what, how soon, on what device.
+    firstAction(what, ms, phone) {
+      const play = (currentDay().play ??= {});
+      const dev = phone ? 'phone' : 'computer';
+      bump2(play, `first_${dev}`, FIRST_WHATS.includes(what) ? what : 'other');
+      if (Number.isFinite(ms)) bump2(play, `firstAfter_${dev}`, bucket(Math.max(0, ms), FIRST_AFTER_BUCKETS));
+      dirty = true;
     },
 
     // Two players stopped playing together: how many rounds did they play?
@@ -607,16 +621,24 @@ function renderHtml(state) {
   const waits = ALONE_BUCKETS.map((b) => b[1]);
   const sumOf = (o) => Object.values(o || {}).reduce((a, b) => a + b, 0);
   const oldLone = sumOf(pw.lone_paired) + sumOf(pw.lone_left) + sumOf(pw.lone_leftAfterBot);
+  // Computers = everyone minus phones (phones are kept apart since 19 Dec 2026).
+  const minus = (a, b) => { const o = { ...(a || {}) }; for (const [k, n] of Object.entries(b || {})) o[k] = (o[k] || 0) - n; for (const k of Object.keys(o)) if (o[k] <= 0) delete o[k]; return o; };
+  const byDevice = (all, phone, order) => `Computers (${num(sumOf(minus(all, phone)))}): ${dist(minus(all, phone), order)}<br>Phones (${num(sumOf(phone))}): ${dist(phone, order)}`;
+  const aloneRow = (label, key) => `<tr><td>${label}</td><td>${byDevice(pw[`alone_${key}`], pw[`alone_phone_${key}`], waits)}</td></tr>`;
+  const firstAfter = FIRST_AFTER_BUCKETS.map((b) => b[1]);
   const perMode = (obj, order) => Object.keys(MODE_NAMES).filter((m) => obj?.[m]).map((m) => `<tr><td>${esc(MODE_NAMES[m])}</td><td>${dist(obj[m], order)}</td></tr>`).join('') || '<tr><td class="muted">Nothing yet</td><td></td></tr>';
   const hourCounts = Array.from({ length: 24 }, (_, h) => pw.hours?.[h] || 0), maxH = Math.max(1, ...hourCounts);
   const inviteJoins = sumDays(days, daysBack(7)).joinSources?.['invite link'] || 0;
   const playHtml = `<div class="scroll"><table>
 <tr><th>Opened the game alone</th><th></th></tr>
-<tr><td>A friend arrived after</td><td>${dist(pw.alone_paired, waits)}</td></tr>
-<tr><td>Left without a partner, having played with the bot</td><td>${dist(pw.alone_leftAfterBot, waits)}</td></tr>
-<tr><td>Left without a partner, did something else (key, tap, click, scroll)</td><td>${dist(pw.alone_left, waits)}</td></tr>
-<tr><td>Left without a partner, did nothing at all</td><td>${dist(pw.alone_leftUntouched, waits)}</td></tr>
+${aloneRow('A friend arrived after', 'paired')}
+${aloneRow('Left without a partner, having played with the bot', 'leftAfterBot')}
+${aloneRow('Left without a partner, did something else (key, tap, click, scroll)', 'left')}
+${aloneRow('Left without a partner, did nothing at all', 'leftUntouched')}
 <tr><td>Robots that ran the game page</td><td>${num(pw.alone_robots)}</td></tr>
+<tr><th>First thing pressed by someone alone</th><th></th></tr>
+<tr><td>What</td><td>Computers (${num(sumOf(pw.first_computer))}): ${dist(pw.first_computer, FIRST_WHATS)}<br>Phones (${num(sumOf(pw.first_phone))}): ${dist(pw.first_phone, FIRST_WHATS)}</td></tr>
+<tr><td>How soon after the page opened</td><td>Computers: ${dist(pw.firstAfter_computer, firstAfter)}<br>Phones: ${dist(pw.firstAfter_phone, firstAfter)}</td></tr>
 ${oldLone ? `<tr><td class="muted">Old count, until 19 Dec (timed to the room closing, joining friends counted too)</td><td class="muted">partner arrived ${num(sumOf(pw.lone_paired))} · left alone ${num(sumOf(pw.lone_left))} · left after the bot ${num(sumOf(pw.lone_leftAfterBot))}</td></tr>` : ''}
 <tr><th>Pairs</th><th></th></tr>
 <tr><td>Rounds a pair played together</td><td>${dist(pw.pairRounds, PAIR_BUCKETS.map((b) => b[1]))}</td></tr>
@@ -635,7 +657,7 @@ ${oldLone ? `<tr><td class="muted">Old count, until 19 Dec (timed to the room cl
 <div class="scroll"><table>${perMode(pw.levels, LEVEL_BUCKETS.map((b) => b[1]))}</table></div>
 <p class="muted">Rounds started by hour (UTC):</p>
 <div class="scroll"><table><tr>${hourCounts.map((n, h) => `<td style="text-align:center;padding:4px 3px"><div style="height:${Math.round((40 * n) / maxH)}px;width:14px;margin:0 auto;background:#4ccfff"></div><div class="muted">${h}</div></td>`).join('')}</tr></table></div>
-<p class="muted">Opened the game alone: someone who came without a friend's link, from opening the game until a friend arrives or the page is closed (a reload is not leaving). The friend who joins is not counted here. Rounds a pair played: counted when the pair splits up. First move: the first key or tap after a round with a friend starts.</p>`;
+<p class="muted">Opened the game alone: someone who came without a friend's link, from opening the game until a friend arrives or the page is closed (a reload is not leaving). The friend who joins is not counted here. First thing pressed: invite = the invite link or code, join = the join box, bot / keyboard = PLAY WITH A BOT / PLAY ON THIS KEYBOARD, mode = a mode button, game buttons = the on-screen buttons, board = the board itself, key = a game key with no game on, typing = in a text box, link = How to play, Feedback or another page, scroll = scrolled before pressing anything. People who pressed nothing are the "did nothing at all" row. Rounds a pair played: counted when the pair splits up. First move: the first key or tap after a round with a friend starts.</p>`;
 
   // Games with the bot: today, last 7 days, all
   const botKeys = Object.keys(days).filter((k) => days[k].bot).sort();

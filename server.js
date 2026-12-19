@@ -464,7 +464,7 @@ function leaveRoom(room, playerId) {
   // Leaving the site without ever having a partner: how long were they on the
   // page? Up to when it was closed, not to the room closing 10 minutes later.
   const p = room.players[playerId];
-  if (p?.aloneSince) stats.lone('left', (p.awayAt || Date.now()) - p.aloneSince, { playedBot: !!p.playedBot, touched: !!p.touched, human: p.human !== false });
+  if (p?.aloneSince) stats.lone('left', (p.awayAt || Date.now()) - p.aloneSince, { playedBot: !!p.playedBot, touched: !!p.touched, human: p.human !== false, phone: !!p.phone });
   removePlayerFromRoom(room, playerId);
   if (room.order.length) resumeRoom(room);
   deleteRoomIfEmpty(room);
@@ -1130,7 +1130,7 @@ wss.on('connection', (ws, req) => {
     stats.gameLoad(req, ws.connectIp, ws.internal, ws.source);
     const room = createRoom();
     addPlayerToRoom(room, ws, playerId);
-    if (!ws.internal) Object.assign(room.players[playerId], { aloneSince: Date.now(), human: stats.isHumanReq(req) });
+    if (!ws.internal) Object.assign(room.players[playerId], { aloneSince: Date.now(), human: stats.isHumanReq(req), phone: ws.isPhone });
     sendWelcome(ws, room, playerId);
     logLine(`player=${playerId} connected ip=${ws.connectIp} room=${room.code} slot=0`);
     broadcast(room);
@@ -1169,6 +1169,16 @@ wss.on('connection', (ws, req) => {
       if (p) p.touched = true;
       return;
     }
+    // What someone alone pressed first (invite, bot, a mode, scrolling...) and how
+    // long after the page opened. Once per visit; a reload keeps the same visit.
+    if (msg.type === 'first') {
+      const p = rooms.get(ws.roomCode)?.players[playerId];
+      if (p && !p.firstDone) {
+        p.firstDone = true;
+        if (!ws.internal && p.aloneSince && p.human !== false) stats.firstAction(String(msg.what || ''), Number(msg.ms), !!p.phone);
+      }
+      return;
+    }
     if (msg.type === 'health') {
       const now = Date.now();
       if (!ws.internal && now - (ws.lastHealth || 0) >= 30_000) { ws.lastHealth = now; stats.health(msg, ws.isPhone); }
@@ -1203,13 +1213,13 @@ wss.on('connection', (ws, req) => {
       broadcast(currentRoom);
       deleteRoomIfEmpty(currentRoom);
       addPlayerToRoom(targetRoom, ws, playerId);
-      Object.assign(targetRoom.players[playerId], { aloneSince: before?.aloneSince || 0, playedBot: before?.playedBot, touched: before?.touched, human: before?.human });
+      Object.assign(targetRoom.players[playerId], { aloneSince: before?.aloneSince || 0, playedBot: before?.playedBot, touched: before?.touched, human: before?.human, phone: before?.phone, firstDone: before?.firstDone });
       if (targetRoom.order.length === 2) {
         // A partner arrived: how long had the one who was waiting been alone?
         // (The friend who just joined by the link or code had no wait to speak of.)
         for (const id of targetRoom.order) {
           const q = targetRoom.players[id];
-          if (q.aloneSince && id !== playerId) stats.lone('paired', Date.now() - q.aloneSince, { human: q.human !== false });
+          if (q.aloneSince && id !== playerId) stats.lone('paired', Date.now() - q.aloneSince, { human: q.human !== false, phone: !!q.phone });
           q.aloneSince = 0;
         }
         targetRoom.pairStart = Date.now(); targetRoom.pairRounds = 0; targetRoom.pairInternal = roomIsInternal(targetRoom);
@@ -1233,7 +1243,7 @@ wss.on('connection', (ws, req) => {
       deleteRoomIfEmpty(currentRoom);
       const fresh = createRoom();
       addPlayerToRoom(fresh, ws, playerId);
-      Object.assign(fresh.players[playerId], { aloneSince: before?.aloneSince || 0, playedBot: before?.playedBot, touched: before?.touched, human: before?.human });
+      Object.assign(fresh.players[playerId], { aloneSince: before?.aloneSince || 0, playedBot: before?.playedBot, touched: before?.touched, human: before?.human, phone: before?.phone, firstDone: before?.firstDone });
       sendWelcome(ws, fresh, playerId);
       logLine(`player=${playerId} newRoom room=${fresh.code} (left room=${oldCode})`);
       broadcast(fresh);
